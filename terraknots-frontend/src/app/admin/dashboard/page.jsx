@@ -83,7 +83,7 @@ export default function AdminDashboard() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [visitors, setVisitors] = useState(Math.floor(Math.random() * 15) + 1);
+  const [visitors, setVisitors] = useState(8);
 
   useEffect(() => {
       const fetchStats = async () => {

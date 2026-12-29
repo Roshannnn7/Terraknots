@@ -391,12 +391,46 @@ const getWelcomeEmail = (name) => {
     });
 };
 
+const getPaymentConfirmedEmail = (order, customer = {}) => {
+    const frontendUrl = getFrontendBaseUrl();
+    const customerName = customer.name || order.shippingAddress?.fullName || 'Customer';
+
+    return emailShell({
+        eyebrow: 'Payment Verified',
+        title: `Payment confirmed for ${order.orderId}`,
+        subtitle: `Hi ${customerName}, your payment has been verified and your order is confirmed.`,
+        bodyHtml: `
+      <div style="background:#FAF9F6;border:1px solid #EFECE6;border-radius:12px;padding:16px 20px;margin-bottom:24px;font-size:13px;">
+        <p style="margin:0 0 6px;"><strong>Order ID:</strong> ${escapeHtml(order.orderId)}</p>
+        <p style="margin:0 0 6px;"><strong>Amount Paid:</strong> ${formatInr(order.totalAmount)}</p>
+        <p style="margin:0 0 6px;"><strong>Payment Method:</strong> ${escapeHtml(paymentMethodLabel(order.paymentMethod))}</p>
+        ${
+            order.manualPaymentTransactionId
+                ? `<p style="margin:0;"><strong>UPI Reference:</strong> ${escapeHtml(order.manualPaymentTransactionId)}</p>`
+                : ''
+        }
+      </div>
+
+      <h2 style="margin:0 0 8px;font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#6E6E73;">Items</h2>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        ${renderItemsRows(order.items)}
+      </table>
+      ${renderTotalsTable(order)}
+
+      <div style="margin-top:28px;text-align:center;">
+        <a href="${frontendUrl}/account/orders/${order._id}" style="display:inline-block;background:#1D1D1F;color:#FFFFFF;text-decoration:none;padding:12px 24px;border-radius:999px;font-size:14px;font-weight:500;">View Order</a>
+      </div>
+    `,
+    });
+};
+
 module.exports = {
     sendEmail,
     getAdminNotificationEmail,
     getOrderConfirmationEmail,
     getAdminOrderNotificationEmail,
     getOrderStatusUpdateEmail,
+    getPaymentConfirmedEmail,
     getPasswordResetEmail,
     getWelcomeEmail,
 };

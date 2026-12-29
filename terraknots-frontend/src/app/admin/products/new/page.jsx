@@ -1,472 +1,544 @@
 'use client';
+
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import Cookies from 'js-cookie';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import { Upload, Plus, X, ArrowLeft } from 'lucide-react';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || '';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
 export default function NewProductPage() {
-  const router = useRouter();
-  
-  // ALL STATES INITIALIZED WITH SAFE DEFAULTS
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  
-  const [formData, setFormData] = useState({
-    name: '',
-    shortDescription: '',
-    fullDescription: '',
-    category: '',
-    price: '',
-    salePrice: '',
-    stock: 0,
-    images: [],
-    materials: [],
-    careInstructions: '',
-    dimensions: '',
-    tags: [],
-    isFeatured: false,
-    isActive: true,
-    isBestseller: false,
-    isNewArrival: false
-  });
-  
-  const [materialInput, setMaterialInput] = useState('');
-  const [tagInput, setTagInput] = useState('');
+    const router = useRouter();
+    const [categories, setCategories] = useState([]);
+    const [loading, setLoading] = useState(false);
+    const [uploading, setUploading] = useState(false);
 
-  // SAFE CATEGORY FETCH
-  useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        const res = await axios.get(`${API_URL}/categories`, { timeout: 30000 });
-        const data = res?.data?.data;
-        setCategories(Array.isArray(data) ? data : []);
-      } catch (err) {
-        console.error('Categories fetch failed:', err.message);
-        setCategories([]);
-      }
-    };
-    fetchCategories();
-  }, []);
-
-  const getToken = () => {
-    if (typeof window === 'undefined') return null;
-    return localStorage.getItem('adminToken') || localStorage.getItem('token');
-  };
-
-  const handleImageUpload = async (e) => {
-    const files = Array.from(e?.target?.files || []);
-    if (files.length === 0) return;
-    
-    const currentCount = (formData?.images || []).length;
-    if (currentCount + files.length > 15) {
-      toast.error('Maximum 15 images allowed');
-      return;
-    }
-
-    setUploading(true);
-    const uploaded = [];
-    const token = getToken();
-
-    for (const file of files) {
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error(`${file.name} too large (max 10MB)`);
-        continue;
-      }
-      try {
-        const fd = new FormData();
-        fd.append('image', file);
-        const res = await axios.post(`${API_URL}/upload/image`, fd, {
-          headers: { 
-            'Content-Type': 'multipart/form-data',
-            ...(token && { Authorization: `Bearer ${token}` })
-          },
-          timeout: 60000
-        });
-        const url = res?.data?.url || res?.data?.data?.url || res?.data?.secure_url;
-        if (url) uploaded.push(url);
-      } catch (err) {
-        console.error('Upload failed:', err.message);
-        toast.error(`Failed: ${file.name}`);
-      }
-    }
-
-    setFormData(prev => ({
-      ...prev,
-      images: [...(prev?.images || []), ...uploaded]
-    }));
-    
-    if (uploaded.length > 0) toast.success(`${uploaded.length} image(s) uploaded`);
-    setUploading(false);
-  };
-
-  const removeImage = (index) => {
-    setFormData(prev => ({
-      ...prev,
-      images: (prev?.images || []).filter((_, i) => i !== index)
-    }));
-  };
-
-  const setMainImage = (index) => {
-    if (index === 0) return;
-    setFormData(prev => {
-      const imgs = [...(prev?.images || [])];
-      const [moved] = imgs.splice(index, 1);
-      imgs.unshift(moved);
-      return { ...prev, images: imgs };
+    const [formData, setFormData] = useState({
+        name: '',
+        shortDescription: '',
+        fullDescription: '',
+        category: '',
+        price: '',
+        salePrice: '',
+        stock: 10,
+        images: [],
+        materials: [],
+        careInstructions: '',
+        dimensions: '',
+        tags: [],
+        isFeatured: false,
+        isActive: true,
+        isBestseller: false,
+        isNewArrival: true,
     });
-  };
 
-  const addMaterial = () => {
-    const val = materialInput.trim();
-    if (val && !(formData?.materials || []).includes(val)) {
-      setFormData(prev => ({
-        ...prev,
-        materials: [...(prev?.materials || []), val]
-      }));
-      setMaterialInput('');
-    }
-  };
+    const [imageUrlInput, setImageUrlInput] = useState('');
+    const [materialInput, setMaterialInput] = useState('');
+    const [tagInput, setTagInput] = useState('');
 
-  const removeMaterial = (m) => {
-    setFormData(prev => ({
-      ...prev,
-      materials: (prev?.materials || []).filter(x => x !== m)
-    }));
-  };
+    const getToken = () => {
+        if (typeof window === 'undefined') return null;
+        return Cookies.get('token') || localStorage.getItem('adminToken') || localStorage.getItem('token');
+    };
 
-  const addTag = () => {
-    const val = tagInput.trim();
-    if (val && !(formData?.tags || []).includes(val)) {
-      setFormData(prev => ({
-        ...prev,
-        tags: [...(prev?.tags || []), val]
-      }));
-      setTagInput('');
-    }
-  };
+    useEffect(() => {
+        const fetchCategories = async () => {
+            try {
+                const token = getToken();
+                const res = await axios.get(`${API_URL}/categories/all`, {
+                    headers: token ? { Authorization: `Bearer ${token}` } : {},
+                    timeout: 30000,
+                });
+                const list = res?.data?.data || [];
+                setCategories(list);
+                if (list.length > 0) {
+                    setFormData((prev) => ({ ...prev, category: prev.category || list[0].name }));
+                }
+            } catch {
+                try {
+                    const res = await axios.get(`${API_URL}/categories`);
+                    const list = res?.data?.data || [];
+                    setCategories(list);
+                } catch {}
+            }
+        };
+        fetchCategories();
+    }, []);
 
-  const removeTag = (t) => {
-    setFormData(prev => ({
-      ...prev,
-      tags: (prev?.tags || []).filter(x => x !== t)
-    }));
-  };
+    const handleImageUpload = async (e) => {
+        const files = Array.from(e?.target?.files || []);
+        if (!files.length) return;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    
-    if (!formData?.name?.trim()) return toast.error('Name required');
-    if (!formData?.category) return toast.error('Category required');
-    if (!formData?.price || Number(formData.price) <= 0) return toast.error('Valid price required');
+        if (formData.images.length + files.length > 15) {
+            toast.error('Maximum 15 images allowed');
+            return;
+        }
 
-    setLoading(true);
-    try {
-      const token = getToken();
-      const payload = {
-        ...formData,
-        price: Number(formData.price),
-        salePrice: formData.salePrice ? Number(formData.salePrice) : undefined,
-        stock: Number(formData.stock) || 0
-      };
-      
-      await axios.post(`${API_URL}/products`, payload, {
-        headers: { ...(token && { Authorization: `Bearer ${token}` }) },
-        timeout: 30000
-      });
-      
-      toast.success('Product created! 🎉');
-      router.push('/admin/products');
-    } catch (err) {
-      console.error('Submit error:', err);
-      toast.error(err?.response?.data?.message || 'Failed to create product');
-      setLoading(false);
-    }
-  };
+        setUploading(true);
+        const uploaded = [];
+        const token = getToken();
 
-  const safeImages = formData?.images || [];
-  const safeMaterials = formData?.materials || [];
-  const safeTags = formData?.tags || [];
-  const safeCategories = categories || [];
+        for (const file of files) {
+            if (file.size > 10 * 1024 * 1024) {
+                toast.error(`${file.name} exceeds 10MB limit`);
+                continue;
+            }
+            try {
+                const fd = new FormData();
+                fd.append('image', file);
+                fd.append('folder', 'terraknots/products');
+                const res = await axios.post(`${API_URL}/upload/image`, fd, {
+                    headers: {
+                        'Content-Type': 'multipart/form-data',
+                        ...(token && { Authorization: `Bearer ${token}` }),
+                    },
+                    timeout: 60000,
+                });
+                const url = res?.data?.url || res?.data?.data?.url;
+                if (url) uploaded.push(url);
+            } catch (err) {
+                toast.error(err?.response?.data?.message || `Failed to upload ${file.name}`);
+            }
+        }
 
-  return (
-    <div className="p-6 max-w-7xl mx-auto">
-      <div className="mb-6">
-        <button onClick={() => router.back()} className="text-sm text-[#8B7355] mb-2">
-          ← Back
-        </button>
-        <h1 className="text-3xl font-serif text-[#2C2C2C]">Add New Product</h1>
-      </div>
+        if (uploaded.length > 0) {
+            setFormData((prev) => ({
+                ...prev,
+                images: [...prev.images, ...uploaded],
+            }));
+            toast.success(`${uploaded.length} image(s) uploaded to Cloudinary`);
+        }
+        setUploading(false);
+        e.target.value = '';
+    };
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* LEFT COLUMN */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Basics */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm">
-            <h2 className="text-lg font-semibold mb-4">Basics</h2>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Name *</label>
-                <input
-                  type="text"
-                  value={formData?.name || ''}
-                  onChange={(e) => setFormData({...formData, name: e.target.value})}
-                  className="w-full px-4 py-2 border rounded-xl"
-                  required
-                />
-              </div>
-              
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Category *</label>
-                  <select
-                    value={formData?.category || ''}
-                    onChange={(e) => setFormData({...formData, category: e.target.value})}
-                    className="w-full px-4 py-2 border rounded-xl"
-                    required
-                  >
-                    <option value="">Select Category</option>
-                    {safeCategories.length === 0 && (
-                      <option disabled>No categories yet</option>
-                    )}
-                    {safeCategories.map((cat) => (
-                      <option key={cat?._id || cat?.name} value={cat?.name || ''}>
-                        {cat?.icon || '📦'} {cat?.name || 'Unknown'}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                
-                <div>
-                  <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Stock</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData?.stock ?? 0}
-                    onChange={(e) => setFormData({...formData, stock: e.target.value})}
-                    className="w-full px-4 py-2 border rounded-xl"
-                  />
-                </div>
-              </div>
+    const addImageUrl = () => {
+        const url = imageUrlInput.trim();
+        if (!url) return;
+        if (!url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('/')) {
+            return toast.error('Please enter a valid image URL');
+        }
+        if (formData.images.length >= 15) {
+            return toast.error('Maximum 15 images allowed');
+        }
+        setFormData((prev) => ({ ...prev, images: [...prev.images, url] }));
+        setImageUrlInput('');
+    };
 
-              <div>
-                <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Short Description</label>
-                <textarea
-                  value={formData?.shortDescription || ''}
-                  onChange={(e) => setFormData({...formData, shortDescription: e.target.value})}
-                  rows="2"
-                  className="w-full px-4 py-2 border rounded-xl"
-                />
-              </div>
+    const removeImage = (index) => {
+        setFormData((prev) => ({
+            ...prev,
+            images: prev.images.filter((_, i) => i !== index),
+        }));
+    };
 
-              <div>
-                <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Full Description</label>
-                <textarea
-                  value={formData?.fullDescription || ''}
-                  onChange={(e) => setFormData({...formData, fullDescription: e.target.value})}
-                  rows="5"
-                  className="w-full px-4 py-2 border rounded-xl"
-                />
-              </div>
+    const setMainImage = (index) => {
+        if (index === 0) return;
+        setFormData((prev) => {
+            const imgs = [...prev.images];
+            const [moved] = imgs.splice(index, 1);
+            imgs.unshift(moved);
+            return { ...prev, images: imgs };
+        });
+    };
+
+    const addMaterial = () => {
+        const val = materialInput.trim();
+        if (val && !formData.materials.includes(val)) {
+            setFormData((prev) => ({ ...prev, materials: [...prev.materials, val] }));
+            setMaterialInput('');
+        }
+    };
+
+    const addTag = () => {
+        const val = tagInput.trim();
+        if (val && !formData.tags.includes(val)) {
+            setFormData((prev) => ({ ...prev, tags: [...prev.tags, val] }));
+            setTagInput('');
+        }
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+
+        if (!formData.name.trim()) return toast.error('Product name is required');
+        if (!formData.category) return toast.error('Please select a category');
+        if (!formData.shortDescription.trim()) return toast.error('Short description is required');
+        if (!formData.price || Number(formData.price) <= 0) return toast.error('Valid price is required');
+        if (formData.salePrice && Number(formData.salePrice) >= Number(formData.price)) {
+            return toast.error('Sale price must be lower than regular price');
+        }
+        if (formData.images.length === 0) {
+            return toast.error('Please upload or add at least 1 product image');
+        }
+
+        setLoading(true);
+        try {
+            const token = getToken();
+            const payload = {
+                ...formData,
+                name: formData.name.trim(),
+                shortDescription: formData.shortDescription.trim(),
+                fullDescription: (formData.fullDescription || formData.shortDescription).trim(),
+                price: Number(formData.price),
+                salePrice: formData.salePrice ? Number(formData.salePrice) : undefined,
+                stock: Math.max(0, Number(formData.stock) || 0),
+            };
+
+            await axios.post(`${API_URL}/products`, payload, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+                timeout: 30000,
+            });
+
+            toast.success('Product created successfully');
+            router.push('/admin/products');
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to create product');
+            setLoading(false);
+        }
+    };
+
+    return (
+        <div className="max-w-6xl mx-auto space-y-6">
+            <div>
+                <Link
+                    href="/admin/products"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-light hover:text-dark mb-2"
+                >
+                    <ArrowLeft size={14} /> Back to Products
+                </Link>
+                <h1 className="text-2xl font-semibold text-dark">Add New Product</h1>
             </div>
-          </div>
 
-          {/* Pricing */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm">
-            <h2 className="text-lg font-semibold mb-4">Pricing & Visibility</h2>
-            <div className="grid grid-cols-2 gap-4 mb-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Price (₹) *</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={formData?.price || ''}
-                  onChange={(e) => setFormData({...formData, price: e.target.value})}
-                  className="w-full px-4 py-2 border rounded-xl"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Sale Price (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={formData?.salePrice || ''}
-                  onChange={(e) => setFormData({...formData, salePrice: e.target.value})}
-                  className="w-full px-4 py-2 border rounded-xl"
-                />
-              </div>
-            </div>
-            
-            <div className="space-y-2">
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={!!formData?.isFeatured}
-                  onChange={(e) => setFormData({...formData, isFeatured: e.target.checked})}
-                />
-                <span className="text-sm">Show in Featured</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={!!formData?.isBestseller}
-                  onChange={(e) => setFormData({...formData, isBestseller: e.target.checked})}
-                />
-                <span className="text-sm">Bestseller Badge</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={!!formData?.isNewArrival}
-                  onChange={(e) => setFormData({...formData, isNewArrival: e.target.checked})}
-                />
-                <span className="text-sm">New Arrival Badge</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={formData?.isActive !== false}
-                  onChange={(e) => setFormData({...formData, isActive: e.target.checked})}
-                />
-                <span className="text-sm">Active (visible)</span>
-              </label>
-            </div>
-          </div>
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-2 space-y-6">
+                    {/* Basics */}
+                    <div className="bg-white p-6 rounded-2xl border border-black/[0.06] shadow-card space-y-4">
+                        <h2 className="text-base font-semibold text-dark">Basic Information</h2>
 
-          {/* Technicalities */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm">
-            <h2 className="text-lg font-semibold mb-4">Details</h2>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Dimensions</label>
-                <input
-                  type="text"
-                  value={formData?.dimensions || ''}
-                  onChange={(e) => setFormData({...formData, dimensions: e.target.value})}
-                  placeholder="e.g. 5x5x2 inches"
-                  className="w-full px-4 py-2 border rounded-xl"
-                />
-              </div>
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-medium text-dark">Product Name *</label>
+                            <input
+                                type="text"
+                                value={formData.name}
+                                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                className="input-field"
+                                placeholder="e.g. Crochet Rose Keychain"
+                                required
+                            />
+                        </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Care Instructions</label>
-                <textarea
-                  value={formData?.careInstructions || ''}
-                  onChange={(e) => setFormData({...formData, careInstructions: e.target.value})}
-                  rows="3"
-                  className="w-full px-4 py-2 border rounded-xl"
-                />
-              </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                    <label className="text-xs font-medium text-dark">Category *</label>
+                                    <Link href="/admin/categories" className="text-[11px] text-primary hover:underline">
+                                        Manage categories
+                                    </Link>
+                                </div>
+                                <select
+                                    value={formData.category}
+                                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                                    className="input-field"
+                                    required
+                                >
+                                    <option value="">Select Category</option>
+                                    {categories.map((cat) => (
+                                        <option key={cat._id || cat.name} value={cat.name}>
+                                            {cat.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Materials</label>
-                <div className="flex gap-2 mb-2">
-                  <input
-                    type="text"
-                    value={materialInput}
-                    onChange={(e) => setMaterialInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addMaterial(); } }}
-                    placeholder="e.g. Yarn"
-                    className="flex-1 px-4 py-2 border rounded-xl"
-                  />
-                  <button type="button" onClick={addMaterial} className="px-4 py-2 bg-[#C4A882] text-white rounded-xl">Add</button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {safeMaterials.map((m, i) => (
-                    <span key={`${m}-${i}`} className="px-3 py-1 bg-[#F2D7C9] text-[#8B7355] rounded-full text-sm">
-                      {m} <button type="button" onClick={() => removeMaterial(m)}>×</button>
-                    </span>
-                  ))}
-                </div>
-              </div>
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-medium text-dark">Stock Quantity *</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={formData.stock}
+                                    onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
+                                    className="input-field"
+                                    required
+                                />
+                            </div>
+                        </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#8B7355] uppercase mb-1">Tags</label>
-                <div className="flex gap-2 mb-2">
-                  <input
-                    type="text"
-                    value={tagInput}
-                    onChange={(e) => setTagInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }}
-                    placeholder="e.g. cute"
-                    className="flex-1 px-4 py-2 border rounded-xl"
-                  />
-                  <button type="button" onClick={addTag} className="px-4 py-2 bg-[#C4A882] text-white rounded-xl">Add</button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {safeTags.map((t, i) => (
-                    <span key={`${t}-${i}`} className="px-3 py-1 bg-[#A8B5A2]/30 rounded-full text-sm">
-                      #{t} <button type="button" onClick={() => removeTag(t)}>×</button>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-medium text-dark">Short Description *</label>
+                            <textarea
+                                value={formData.shortDescription}
+                                onChange={(e) => setFormData({ ...formData, shortDescription: e.target.value })}
+                                rows="2"
+                                className="input-field resize-none"
+                                placeholder="1–2 sentence summary shown on the product page"
+                                required
+                            />
+                        </div>
 
-        {/* RIGHT COLUMN */}
-        <div className="space-y-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm">
-            <h2 className="text-lg font-semibold mb-4">Images ({safeImages.length}/15)</h2>
-            
-            <label className="block border-2 border-dashed border-gray-300 rounded-2xl p-6 text-center cursor-pointer hover:border-[#C4A882]">
-              <input
-                type="file"
-                multiple
-                accept="image/*"
-                onChange={handleImageUpload}
-                className="hidden"
-                disabled={uploading || safeImages.length >= 15}
-              />
-              <p className="font-semibold">{uploading ? 'Uploading...' : 'Click to upload'}</p>
-              <p className="text-xs text-gray-500 mt-1">JPG, PNG, WEBP, GIF (max 10MB)</p>
-            </label>
-
-            <div className="grid grid-cols-2 gap-2 mt-4">
-              {safeImages.map((img, i) => (
-                <div key={`img-${i}`} className="relative group">
-                  <img src={img} alt={`${i}`} className="w-full h-24 object-cover rounded-xl" />
-                  {i === 0 && (
-                    <div className="absolute top-1 left-1 bg-[#C4A882] text-white text-[10px] px-2 py-0.5 rounded-full">
-                      ⭐ Main
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-medium text-dark">Full Description *</label>
+                            <textarea
+                                value={formData.fullDescription}
+                                onChange={(e) => setFormData({ ...formData, fullDescription: e.target.value })}
+                                rows="4"
+                                className="input-field resize-none"
+                                placeholder="Story, craftsmanship details, sizing..."
+                                required
+                            />
+                        </div>
                     </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => removeImage(i)}
-                    className="absolute top-1 right-1 bg-red-500 text-white rounded-full w-6 h-6 opacity-0 group-hover:opacity-100"
-                  >
-                    ×
-                  </button>
-                  {i > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setMainImage(i)}
-                      className="absolute bottom-1 left-1 bg-white text-[10px] px-2 py-0.5 rounded-full opacity-0 group-hover:opacity-100"
-                    >
-                      Set Main
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-4 bg-[#C4A882] text-white rounded-2xl font-semibold disabled:opacity-50"
-          >
-            {loading ? 'Creating...' : 'Create Product'}
-          </button>
+                    {/* Pricing */}
+                    <div className="bg-white p-6 rounded-2xl border border-black/[0.06] shadow-card space-y-4">
+                        <h2 className="text-base font-semibold text-dark">Pricing &amp; Visibility</h2>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-medium text-dark">Price (₹) *</label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={formData.price}
+                                    onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                                    className="input-field"
+                                    placeholder="299"
+                                    required
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-medium text-dark">Sale Price (₹) (Optional)</label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={formData.salePrice}
+                                    onChange={(e) => setFormData({ ...formData, salePrice: e.target.value })}
+                                    className="input-field"
+                                    placeholder="Leave blank if not on sale"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                            {[
+                                { key: 'isActive', label: 'Visible in Shop' },
+                                { key: 'isFeatured', label: 'Featured' },
+                                { key: 'isBestseller', label: 'Bestseller' },
+                                { key: 'isNewArrival', label: 'New Arrival' },
+                            ].map((opt) => (
+                                <label key={opt.key} className="flex items-center gap-2 text-xs font-medium text-dark cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        className="accent-dark"
+                                        checked={!!formData[opt.key]}
+                                        onChange={(e) => setFormData({ ...formData, [opt.key]: e.target.checked })}
+                                    />
+                                    <span>{opt.label}</span>
+                                </label>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Specs */}
+                    <div className="bg-white p-6 rounded-2xl border border-black/[0.06] shadow-card space-y-4">
+                        <h2 className="text-base font-semibold text-dark">Specifications &amp; Tags</h2>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-medium text-dark">Dimensions</label>
+                                <input
+                                    type="text"
+                                    value={formData.dimensions}
+                                    onChange={(e) => setFormData({ ...formData, dimensions: e.target.value })}
+                                    placeholder="e.g. 8 cm × 5 cm"
+                                    className="input-field"
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-medium text-dark">Care Instructions</label>
+                                <input
+                                    type="text"
+                                    value={formData.careInstructions}
+                                    onChange={(e) => setFormData({ ...formData, careInstructions: e.target.value })}
+                                    placeholder="Gentle hand wash or dry wipe"
+                                    className="input-field"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <label className="text-xs font-medium text-dark">Materials</label>
+                            <div className="flex gap-2">
+                                <input
+                                    type="text"
+                                    value={materialInput}
+                                    onChange={(e) => setMaterialInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            addMaterial();
+                                        }
+                                    }}
+                                    placeholder="e.g. Cotton Yarn"
+                                    className="input-field py-2 text-sm flex-1"
+                                />
+                                <button type="button" onClick={addMaterial} className="btn-secondary px-4 py-2 text-xs rounded-xl">
+                                    Add
+                                </button>
+                            </div>
+                            {formData.materials.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {formData.materials.map((m) => (
+                                        <span key={m} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-off-white text-xs text-dark">
+                                            {m}
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setFormData((prev) => ({
+                                                        ...prev,
+                                                        materials: prev.materials.filter((x) => x !== m),
+                                                    }))
+                                                }
+                                            >
+                                                <X size={12} />
+                                            </button>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="space-y-2">
+                            <label className="text-xs font-medium text-dark">Search Tags</label>
+                            <div className="flex gap-2">
+                                <input
+                                    type="text"
+                                    value={tagInput}
+                                    onChange={(e) => setTagInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            addTag();
+                                        }
+                                    }}
+                                    placeholder="e.g. gift, keychain, floral"
+                                    className="input-field py-2 text-sm flex-1"
+                                />
+                                <button type="button" onClick={addTag} className="btn-secondary px-4 py-2 text-xs rounded-xl">
+                                    Add
+                                </button>
+                            </div>
+                            {formData.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {formData.tags.map((t) => (
+                                        <span key={t} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-off-white text-xs text-dark">
+                                            #{t}
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setFormData((prev) => ({
+                                                        ...prev,
+                                                        tags: prev.tags.filter((x) => x !== t),
+                                                    }))
+                                                }
+                                            >
+                                                <X size={12} />
+                                            </button>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                {/* Images + Submit */}
+                <div className="space-y-6">
+                    <div className="bg-white p-6 rounded-2xl border border-black/[0.06] shadow-card space-y-4">
+                        <h2 className="text-base font-semibold text-dark">
+                            Photos ({formData.images.length}/15) *
+                        </h2>
+
+                        <label className="block border border-dashed border-black/20 rounded-xl p-6 text-center cursor-pointer hover:border-dark transition-colors">
+                            <input
+                                type="file"
+                                multiple
+                                accept="image/*"
+                                onChange={handleImageUpload}
+                                className="hidden"
+                                disabled={uploading || formData.images.length >= 15}
+                            />
+                            <Upload size={20} className="mx-auto text-light mb-2" />
+                            <p className="text-xs font-medium text-dark">
+                                {uploading ? 'Uploading to Cloudinary...' : 'Click to upload photos'}
+                            </p>
+                            <p className="text-[11px] text-light mt-0.5">JPG, PNG, WEBP up to 10MB</p>
+                        </label>
+
+                        <div className="flex gap-2">
+                            <input
+                                type="url"
+                                value={imageUrlInput}
+                                onChange={(e) => setImageUrlInput(e.target.value)}
+                                placeholder="Or paste Cloudinary / image URL"
+                                className="input-field py-2 text-xs flex-1"
+                            />
+                            <button
+                                type="button"
+                                onClick={addImageUrl}
+                                className="btn-secondary px-3 py-2 text-xs rounded-xl shrink-0"
+                            >
+                                <Plus size={14} />
+                            </button>
+                        </div>
+
+                        {formData.images.length > 0 && (
+                            <div className="grid grid-cols-2 gap-2.5">
+                                {formData.images.map((img, i) => (
+                                    <div key={`img-${i}`} className="relative group rounded-xl overflow-hidden border border-black/[0.06]">
+                                        <img src={img} alt={`Product ${i + 1}`} className="w-full h-24 object-cover" />
+                                        {i === 0 && (
+                                            <span className="absolute top-1.5 left-1.5 bg-dark text-white text-[10px] px-2 py-0.5 rounded-full">
+                                                Primary
+                                            </span>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => removeImage(i)}
+                                            className="absolute top-1.5 right-1.5 bg-white text-error rounded-full w-6 h-6 flex items-center justify-center shadow"
+                                            aria-label="Remove image"
+                                        >
+                                            <X size={12} />
+                                        </button>
+                                        {i > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setMainImage(i)}
+                                                className="absolute bottom-1.5 left-1.5 bg-white/95 text-dark text-[10px] font-medium px-2 py-0.5 rounded-full shadow"
+                                            >
+                                                Set Primary
+                                            </button>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <button
+                        type="submit"
+                        disabled={loading || uploading}
+                        className="w-full btn-primary py-3.5 text-sm"
+                    >
+                        {loading ? 'Creating Product...' : 'Create Product'}
+                    </button>
+                </div>
+            </form>
         </div>
-      </form>
-    </div>
-  );
+    );
 }

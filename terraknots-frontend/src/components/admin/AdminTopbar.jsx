@@ -1,12 +1,13 @@
 'use client';
 
-import { Bell, Search, Globe, User, Settings as SettingsIcon, Package, AlertCircle, MessageCircle, Clock, X, Check } from 'lucide-react';
+import { Bell, Globe, Package, AlertCircle, MessageCircle, Menu, Plus } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import api from '@/lib/api';
 
-const AdminTopbar = () => {
+export default function AdminTopbar({ onOpenMobileMenu }) {
+    const router = useRouter();
     const [notifications, setNotifications] = useState([]);
     const [showNotifications, setShowNotifications] = useState(false);
     const [unreadCount, setUnreadCount] = useState(0);
@@ -14,156 +15,152 @@ const AdminTopbar = () => {
     const fetchNotifications = async () => {
         try {
             const { data } = await api.get('/notifications');
-            setNotifications(data.notifications || []);
-            setUnreadCount(data.notifications?.filter(n => !n.isRead).length || 0);
-        } catch (error) {
-            console.error('Failed to fetch notifications');
-        }
+            const list = data?.notifications || [];
+            setNotifications(list);
+            setUnreadCount(list.filter((n) => !n.isRead).length);
+        } catch {}
     };
 
     useEffect(() => {
         fetchNotifications();
-        // Poll for new notifications every 30 seconds
         const interval = setInterval(fetchNotifications, 30000);
         return () => clearInterval(interval);
     }, []);
 
-    const markAsRead = async (id) => {
-        try {
-            await api.put(`/notifications/${id}/read`);
-            fetchNotifications();
-        } catch (error) {
-            console.error('Failed to mark as read');
+    const handleNotificationClick = async (n) => {
+        if (!n.isRead) {
+            try {
+                await api.put(`/notifications/${n._id}/read`);
+                fetchNotifications();
+            } catch {}
         }
+        setShowNotifications(false);
+        if (n.link) router.push(n.link);
     };
 
     const markAllRead = async () => {
         try {
             await api.put('/notifications/read-all');
             fetchNotifications();
-        } catch (error) {
-            console.error('Failed to mark all as read');
-        }
+        } catch {}
     };
-
-    // Static demo notifications if none in DB
-    const displayNotifications = notifications.length > 0 ? notifications : [
-        { _id: '1', title: 'New Order TK-342', message: '₹649 | 2m ago', type: 'order', isRead: false },
-        { _id: '2', title: 'Low Stock Alert', message: 'Crochet Bow (2 left)', type: 'stock', isRead: false },
-        { _id: '3', title: 'New Message', message: 'from Priya Sharma', type: 'message', isRead: true },
-    ];
 
     const getIcon = (type) => {
         switch (type) {
-            case 'order': return <Package className="text-primary" size={16} />;
-            case 'stock': return <AlertCircle className="text-red-500" size={16} />;
-            case 'message': return <MessageCircle className="text-secondary" size={16} />;
-            default: return <Bell className="text-light" size={16} />;
+            case 'order':
+                return <Package className="text-dark" size={15} />;
+            case 'stock':
+                return <AlertCircle className="text-error" size={15} />;
+            case 'message':
+                return <MessageCircle className="text-primary" size={15} />;
+            default:
+                return <Bell className="text-light" size={15} />;
         }
     };
 
     return (
-        <header className="h-20 bg-white/80 backdrop-blur-md border-b border-gray-100 flex items-center justify-between px-10 sticky top-0 z-50">
-            {/* SearchBar */}
-            <div className="flex-1 max-w-md relative group">
-                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-light group-focus-within:text-primary transition-colors">
-                    <Search size={18} />
-                </div>
-                <input
-                    type="text"
-                    placeholder="Quick search commands..."
-                    className="w-full bg-background border-none rounded-2xl pl-12 pr-4 py-2.5 text-sm font-medium focus:ring-2 focus:ring-primary/20 placeholder:text-light/50 outline-none"
-                />
+        <header className="h-16 bg-white/85 backdrop-blur-md border-b border-black/[0.06] flex items-center justify-between px-4 sm:px-6 lg:px-8 sticky top-0 z-40">
+            <div className="flex items-center gap-3">
+                {onOpenMobileMenu && (
+                    <button
+                        onClick={onOpenMobileMenu}
+                        className="lg:hidden w-9 h-9 rounded-xl bg-off-white flex items-center justify-center text-dark"
+                        aria-label="Open navigation"
+                    >
+                        <Menu size={18} />
+                    </button>
+                )}
+                <span className="text-sm font-medium text-light hidden sm:inline">
+                    Store Management
+                </span>
             </div>
 
-            {/* Right Actions */}
-            <div className="flex items-center space-x-6">
-                {/* Visit Site */}
+            <div className="flex items-center gap-2.5">
+                <Link
+                    href="/admin/products/new"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-dark text-white text-xs font-medium hover:bg-black transition-colors"
+                >
+                    <Plus size={14} />
+                    <span className="hidden sm:inline">Add Product</span>
+                </Link>
+
                 <Link
                     href="/"
                     target="_blank"
-                    className="flex items-center space-x-2 px-4 py-2 rounded-xl border border-gray-100 text-sm font-bold text-light hover:bg-primary/5 hover:text-primary transition-all"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-black/10 text-xs font-medium text-dark hover:bg-off-white transition-colors"
                 >
-                    <Globe size={16} />
-                    <span className="hidden md:inline">View Site</span>
+                    <Globe size={14} />
+                    <span className="hidden sm:inline">View Store</span>
                 </Link>
 
-                {/* Notifications Bell */}
                 <div className="relative">
-                    <button 
+                    <button
                         onClick={() => setShowNotifications(!showNotifications)}
-                        className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-all ${showNotifications ? 'bg-primary text-white' : 'bg-background text-light hover:text-primary'}`}
+                        className={`relative w-9 h-9 rounded-full flex items-center justify-center border border-black/10 transition-colors ${
+                            showNotifications ? 'bg-dark text-white' : 'bg-white text-dark hover:bg-off-white'
+                        }`}
+                        aria-label="Notifications"
                     >
-                        <Bell size={20} />
+                        <Bell size={16} />
                         {unreadCount > 0 && (
-                            <span className="absolute -top-1 -right-1 w-5 h-5 bg-terracotta text-white text-[10px] font-bold rounded-full flex items-center justify-center border-2 border-white">
-                                {unreadCount}
+                            <span className="absolute -top-1 -right-1 w-4 h-4 bg-error text-white text-[10px] font-medium rounded-full flex items-center justify-center">
+                                {unreadCount > 9 ? '9+' : unreadCount}
                             </span>
                         )}
                     </button>
 
-                    <AnimatePresence>
-                        {showNotifications && (
-                            <>
-                                <motion.div 
-                                    initial={{ opacity: 0 }} 
-                                    animate={{ opacity: 1 }} 
-                                    exit={{ opacity: 0 }}
-                                    onClick={() => setShowNotifications(false)}
-                                    className="fixed inset-0 z-[-1]"
-                                />
-                                <motion.div
-                                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                                    className="absolute right-0 mt-4 w-80 bg-white rounded-[2rem] shadow-2xl border border-gray-100 overflow-hidden"
-                                >
-                                    <div className="p-5 border-b border-gray-50 flex items-center justify-between bg-background/50">
-                                        <h4 className="font-bold text-dark text-sm uppercase tracking-widest">Notifications</h4>
-                                        <button onClick={markAllRead} className="text-[10px] font-bold text-primary hover:underline">Mark all read</button>
-                                    </div>
-                                    <div className="max-h-[350px] overflow-y-auto no-scrollbar">
-                                        {displayNotifications.map((n) => (
-                                            <div 
+                    {showNotifications && (
+                        <>
+                            <div
+                                className="fixed inset-0 z-10"
+                                onClick={() => setShowNotifications(false)}
+                            />
+                            <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-card-hover border border-black/[0.08] overflow-hidden z-20">
+                                <div className="px-4 py-3 border-b border-black/[0.06] flex items-center justify-between bg-off-white/60">
+                                    <span className="text-xs font-semibold text-dark">Notifications</span>
+                                    {unreadCount > 0 && (
+                                        <button
+                                            onClick={markAllRead}
+                                            className="text-[11px] font-medium text-dark hover:underline"
+                                        >
+                                            Mark all read
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="max-h-80 overflow-y-auto">
+                                    {notifications.length > 0 ? (
+                                        notifications.map((n) => (
+                                            <button
                                                 key={n._id}
-                                                onClick={() => !n.isRead && markAsRead(n._id)}
-                                                className={`p-5 flex items-start space-x-4 border-b border-gray-50 hover:bg-background/50 transition-colors cursor-pointer relative group ${!n.isRead ? 'bg-primary/5' : ''}`}
+                                                onClick={() => handleNotificationClick(n)}
+                                                className={`w-full text-left px-4 py-3 flex items-start gap-3 border-b border-black/[0.04] hover:bg-off-white/70 transition-colors ${
+                                                    !n.isRead ? 'bg-off-white/40' : ''
+                                                }`}
                                             >
-                                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${!n.isRead ? 'bg-white shadow-sm' : 'bg-gray-50'}`}>
+                                                <div className="w-8 h-8 rounded-lg bg-white border border-black/[0.06] flex items-center justify-center shrink-0">
                                                     {getIcon(n.type)}
                                                 </div>
                                                 <div className="flex-1 min-w-0">
-                                                    <p className={`text-sm ${!n.isRead ? 'font-bold text-dark' : 'text-light'}`}>{n.title}</p>
-                                                    <p className="text-[10px] text-light mt-0.5 line-clamp-1">{n.message}</p>
+                                                    <p className={`text-xs truncate ${!n.isRead ? 'font-semibold text-dark' : 'text-light'}`}>
+                                                        {n.title}
+                                                    </p>
+                                                    <p className="text-[11px] text-light line-clamp-2 mt-0.5">
+                                                        {n.message}
+                                                    </p>
                                                 </div>
-                                                {!n.isRead && <div className="w-2 h-2 rounded-full bg-primary mt-2" />}
-                                            </div>
-                                        ))}
-                                    </div>
-                                    <div className="p-4 text-center bg-background/30">
-                                        <Link href="/admin/notifications" onClick={() => setShowNotifications(false)} className="text-[10px] font-bold text-light hover:text-dark uppercase tracking-widest">
-                                            View All Notifications
-                                        </Link>
-                                    </div>
-                                </motion.div>
-                            </>
-                        )}
-                    </AnimatePresence>
-                </div>
-
-                {/* User Card */}
-                <div className="flex items-center space-x-4">
-                    <div className="text-right hidden sm:block">
-                        <p className="text-sm font-bold text-dark">Admin Control</p>
-                        <p className="text-[10px] text-primary uppercase font-bold tracking-widest">Active</p>
-                    </div>
-                    <button className="w-10 h-10 rounded-xl bg-primary shadow-lg shadow-primary/20 flex items-center justify-center text-white hover:rotate-6 transition-transform">
-                        <User size={20} />
-                    </button>
+                                            </button>
+                                        ))
+                                    ) : (
+                                        <div className="p-6 text-center text-xs text-light">
+                                            No notifications yet
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </>
+                    )}
                 </div>
             </div>
         </header>
     );
-};
-
-export default AdminTopbar;
+}

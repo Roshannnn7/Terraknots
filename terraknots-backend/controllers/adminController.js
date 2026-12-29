@@ -100,8 +100,9 @@ exports.getDashboardStats = async (req, res, next) => {
            revenue: r.revenue
         }));
 
-        // Orders by Category
+        // Orders by Category (Product.category is stored as a string name)
         const ordersByCategory = await Order.aggregate([
+            { $match: { orderStatus: { $ne: 'cancelled' } } },
             { $unwind: '$items' },
             {
                 $lookup: {
@@ -113,18 +114,9 @@ exports.getDashboardStats = async (req, res, next) => {
             },
             { $unwind: '$productInfo' },
             {
-                $lookup: {
-                    from: 'categories',
-                    localField: 'productInfo.category',
-                    foreignField: '_id',
-                    as: 'categoryInfo'
-                }
-            },
-            { $unwind: '$categoryInfo' },
-            {
                 $group: {
-                    _id: '$categoryInfo.name',
-                    value: { $sum: 1 }
+                    _id: '$productInfo.category',
+                    value: { $sum: '$items.quantity' }
                 }
             },
             { $project: { name: '$_id', value: 1, _id: 0 } }
@@ -163,10 +155,20 @@ exports.getDashboardStats = async (req, res, next) => {
 
 exports.getAllCustomers = async (req, res, next) => {
     try {
-        const { page = 1, limit = 20 } = req.query;
+        const { page = 1, limit = 20, search } = req.query;
         const skip = (Number(page) - 1) * Number(limit);
 
-        const customers = await User.find({ role: 'user' })
+        const query = { role: 'user' };
+        if (search && search.trim()) {
+            const term = search.trim();
+            query.$or = [
+                { name: { $regex: term, $options: 'i' } },
+                { email: { $regex: term, $options: 'i' } },
+                { phone: { $regex: term, $options: 'i' } },
+            ];
+        }
+
+        const customers = await User.find(query)
             .select('-password')
             .sort({ createdAt: -1 })
             .limit(Number(limit))
@@ -176,7 +178,7 @@ exports.getAllCustomers = async (req, res, next) => {
             customers.map(async (customer) => {
                 const orderCount = await Order.countDocuments({ user: customer._id });
                 const orderStats = await Order.aggregate([
-                    { $match: { user: customer._id, paymentStatus: 'paid' } },
+                    { $match: { user: customer._id, orderStatus: { $ne: 'cancelled' } } },
                     { $group: { _id: null, totalSpent: { $sum: '$totalAmount' } } },
                 ]);
 
@@ -190,7 +192,7 @@ exports.getAllCustomers = async (req, res, next) => {
             })
         );
 
-        const total = await User.countDocuments({ role: 'user' });
+        const total = await User.countDocuments(query);
 
         res.status(200).json({
             success: true,

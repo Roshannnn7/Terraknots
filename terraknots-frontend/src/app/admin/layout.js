@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
+import Cookies from 'js-cookie';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import AdminTopbar from '@/components/admin/AdminTopbar';
 import ErrorBoundary from '@/components/ErrorBoundary';
@@ -11,7 +12,7 @@ import api from '@/lib/api';
 function AdminLoader() {
     return (
         <div className="h-screen w-full flex items-center justify-center bg-background">
-            <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+            <div className="w-8 h-8 border-2 border-dark border-t-transparent rounded-full animate-spin" />
         </div>
     );
 }
@@ -21,8 +22,8 @@ export default function AdminLayout({ children }) {
     const pathname = usePathname();
     const [loading, setLoading] = useState(true);
     const [authorized, setAuthorized] = useState(false);
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-    // Skip auth check for the login page itself
     const isLoginPage = pathname === '/admin/login';
 
     useEffect(() => {
@@ -33,23 +34,37 @@ export default function AdminLayout({ children }) {
 
         const checkAuth = async () => {
             try {
-                const token = localStorage.getItem('token');
+                const token =
+                    Cookies.get('token') ||
+                    localStorage.getItem('adminToken') ||
+                    localStorage.getItem('token');
+
                 if (!token) {
-                    router.push('/admin/login');
+                    router.replace('/admin/login');
                     return;
                 }
 
+                // Keep cookie and localStorage synced so both api and apiClient work
+                if (!localStorage.getItem('token')) {
+                    localStorage.setItem('token', token);
+                }
+                if (!Cookies.get('token')) {
+                    Cookies.set('token', token, { expires: 30 });
+                }
+
                 const { data } = await api.get('/auth/me');
-                if (data.user.role !== 'admin') {
-                    toast.error('Access Denied: Admin Privileges Required');
-                    router.push('/');
+                if (data?.user?.role !== 'admin') {
+                    toast.error('Admin access required');
+                    router.replace('/');
                     return;
                 }
 
                 setAuthorized(true);
-            } catch (error) {
+            } catch {
+                Cookies.remove('token');
                 localStorage.removeItem('token');
-                router.push('/admin/login');
+                localStorage.removeItem('adminToken');
+                router.replace('/admin/login');
             } finally {
                 setLoading(false);
             }
@@ -62,7 +77,6 @@ export default function AdminLayout({ children }) {
         return <AdminLoader />;
     }
 
-    // For the login page, render without sidebar/topbar
     if (isLoginPage) {
         return <>{children}</>;
     }
@@ -71,11 +85,14 @@ export default function AdminLayout({ children }) {
 
     return (
         <ErrorBoundary>
-            <div className="flex min-h-screen bg-[#F9F9F9]">
-                <AdminSidebar />
+            <div className="flex min-h-screen bg-[#F5F5F7]">
+                <AdminSidebar
+                    mobileOpen={mobileMenuOpen}
+                    onClose={() => setMobileMenuOpen(false)}
+                />
                 <div className="flex-1 flex flex-col min-w-0">
-                    <AdminTopbar />
-                    <main className="p-10">
+                    <AdminTopbar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
+                    <main className="p-4 sm:p-6 lg:p-8 flex-1">
                         {children}
                     </main>
                 </div>

@@ -108,13 +108,29 @@ const productSchema = new mongoose.Schema(
     }
 );
 
-// Generate slug from name before saving
-productSchema.pre('save', function (next) {
-    if (this.isModified('name')) {
-        this.slug = this.name
+// Generate unique slug from name before saving
+productSchema.pre('save', async function (next) {
+    if (this.isModified('name') || !this.slug) {
+        const baseSlug = this.name
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, '-')
-            .replace(/(^-|-$)/g, '');
+            .replace(/(^-|-$)/g, '') || `product-${Date.now()}`;
+
+        let candidate = baseSlug;
+        let suffix = 2;
+        while (
+            await mongoose.model('Product').exists({
+                slug: candidate,
+                _id: { $ne: this._id },
+            })
+        ) {
+            candidate = `${baseSlug}-${suffix}`;
+            suffix += 1;
+        }
+        this.slug = candidate;
+    }
+    if (this.salePrice === null || this.salePrice === '' || Number(this.salePrice) <= 0) {
+        this.salePrice = undefined;
     }
     next();
 });

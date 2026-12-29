@@ -1,8 +1,31 @@
 const Coupon = require('../models/Coupon');
 
+const sanitizeCouponBody = (body = {}) => {
+    const cleaned = {
+        ...(body.code !== undefined ? { code: String(body.code).trim().toUpperCase() } : {}),
+        ...(body.discountType !== undefined ? { discountType: body.discountType } : {}),
+        ...(body.discountValue !== undefined ? { discountValue: Number(body.discountValue) } : {}),
+        ...(body.minOrderAmount !== undefined
+            ? { minOrderAmount: body.minOrderAmount === '' ? 0 : Number(body.minOrderAmount) }
+            : {}),
+        ...(body.maxUses !== undefined
+            ? {
+                  maxUses:
+                      body.maxUses === '' || body.maxUses === null || Number(body.maxUses) <= 0
+                          ? null
+                          : Number(body.maxUses),
+              }
+            : {}),
+        ...(body.expiryDate !== undefined ? { expiryDate: body.expiryDate } : {}),
+        ...(body.isActive !== undefined ? { isActive: Boolean(body.isActive) } : {}),
+    };
+    return cleaned;
+};
+
 exports.createCoupon = async (req, res, next) => {
     try {
-        const coupon = await Coupon.create(req.body);
+        const payload = sanitizeCouponBody(req.body);
+        const coupon = await Coupon.create(payload);
         res.status(201).json({
             success: true,
             message: 'Coupon created successfully',
@@ -15,8 +38,14 @@ exports.createCoupon = async (req, res, next) => {
 
 exports.getAllCoupons = async (req, res, next) => {
     try {
-        const { active, page = 1, limit = 20 } = req.query;
-        const query = active !== undefined ? { isActive: active === 'true' } : {};
+        const { active, search, page = 1, limit = 100 } = req.query;
+        const query = {};
+        if (active !== undefined && active !== '') {
+            query.isActive = active === 'true';
+        }
+        if (search && search.trim()) {
+            query.code = { $regex: search.trim(), $options: 'i' };
+        }
 
         const skip = (Number(page) - 1) * Number(limit);
         const coupons = await Coupon.find(query)
@@ -42,9 +71,16 @@ exports.getAllCoupons = async (req, res, next) => {
 exports.validateCoupon = async (req, res, next) => {
     try {
         const { code, orderAmount, cartTotal } = req.body;
-        const amount = orderAmount || cartTotal;
+        const amount = Number(orderAmount ?? cartTotal ?? 0);
 
-        const coupon = await Coupon.findOne({ code: code.toUpperCase() });
+        if (!code || !String(code).trim()) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please enter a coupon code',
+            });
+        }
+
+        const coupon = await Coupon.findOne({ code: String(code).trim().toUpperCase() });
 
         if (!coupon) {
             return res.status(404).json({
@@ -86,9 +122,10 @@ exports.validateCoupon = async (req, res, next) => {
 
 exports.updateCoupon = async (req, res, next) => {
     try {
+        const payload = sanitizeCouponBody(req.body);
         const coupon = await Coupon.findByIdAndUpdate(
             req.params.id,
-            req.body,
+            payload,
             { new: true, runValidators: true }
         );
 

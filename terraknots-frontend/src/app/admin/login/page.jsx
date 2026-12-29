@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import api from '@/lib/api';
 import { toast } from 'react-toastify';
 import { Lock, Mail, ArrowRight, ShieldCheck } from 'lucide-react';
-import { motion } from 'framer-motion';
 import Cookies from 'js-cookie';
 
-const AdminLoginPage = () => {
+export default function AdminLoginPage() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
@@ -20,13 +20,14 @@ const AdminLoginPage = () => {
         try {
             const { data } = await api.post('/auth/login', { email, password });
             if (data.user.role !== 'admin') {
-                toast.error('Access Denied: Admin Privileges Required');
+                toast.error('Access denied: Admin privileges required');
                 return;
             }
-            // Store token in BOTH cookie (for api.js interceptor) and localStorage (for admin layout check)
             Cookies.set('token', data.token, { expires: 30 });
+            Cookies.set('user', JSON.stringify(data.user), { expires: 30 });
             localStorage.setItem('token', data.token);
-            toast.success('Welcome back, Artisan Admin!');
+            localStorage.setItem('adminToken', data.token);
+            toast.success('Signed in to Admin');
             router.push('/admin/dashboard');
         } catch (error) {
             toast.error(error.response?.data?.message || 'Login failed');
@@ -36,52 +37,47 @@ const AdminLoginPage = () => {
     };
 
     return (
-        <div className="min-h-screen bg-background flex items-center justify-center p-6 relative overflow-hidden">
-            {/* Background decoration */}
-            <div className="absolute top-0 left-0 w-full h-full pointer-events-none">
-                <div className="absolute top-[-10%] right-[-10%] w-96 h-96 bg-primary/10 rounded-full blur-[100px]" />
-                <div className="absolute bottom-[-10%] left-[-10%] w-96 h-96 bg-accent/10 rounded-full blur-[100px]" />
-            </div>
-
-            <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="w-full max-w-lg bg-white rounded-[3rem] shadow-2xl shadow-primary/5 p-10 md:p-14 border border-primary/10 relative z-10"
-            >
-                <div className="flex flex-col items-center mb-10 text-center">
-                    <div className="w-20 h-20 bg-primary/10 rounded-3xl flex items-center justify-center text-primary mb-6 animate-pulse">
-                        <ShieldCheck size={40} />
+        <div className="min-h-screen bg-background flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-white rounded-2xl border border-black/[0.08] shadow-card p-8 md:p-10 space-y-6">
+                <div className="text-center space-y-2">
+                    <div className="w-11 h-11 bg-off-white rounded-xl flex items-center justify-center text-dark mx-auto">
+                        <ShieldCheck size={22} />
                     </div>
-                    <h1 className="text-3xl font-heading font-bold text-dark mb-2">Artisan Control</h1>
-                    <p className="text-light italic font-accent text-lg">Secure access for TerraKnots administrators</p>
+                    <h1 className="text-2xl font-semibold text-dark">TerraKnots Admin</h1>
+                    <p className="text-sm text-light">Sign in to manage products, orders, and coupons.</p>
                 </div>
 
-                <form onSubmit={handleLogin} className="space-y-6">
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-light pl-4">Administrative Email</label>
-                        <div className="relative group">
-                            <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-light group-focus-within:text-primary transition-colors" size={18} />
+                <form onSubmit={handleLogin} className="space-y-4">
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-dark block">Admin Email</label>
+                        <div className="relative">
+                            <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-light" size={16} />
                             <input
                                 type="email"
                                 required
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
-                                className="input-field pl-12 h-14"
+                                className="input-field pl-10"
                                 placeholder="admin@terraknots.com"
                             />
                         </div>
                     </div>
 
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-light pl-4">Security Key</label>
-                        <div className="relative group">
-                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-light group-focus-within:text-primary transition-colors" size={18} />
+                    <div className="space-y-1.5">
+                        <div className="flex justify-between items-center">
+                            <label className="text-xs font-medium text-dark">Password</label>
+                            <Link href="/forgot-password" className="text-xs text-light hover:text-dark">
+                                Forgot password?
+                            </Link>
+                        </div>
+                        <div className="relative">
+                            <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-light" size={16} />
                             <input
                                 type="password"
                                 required
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                className="input-field pl-12 h-14"
+                                className="input-field pl-10"
                                 placeholder="••••••••"
                             />
                         </div>
@@ -90,25 +86,25 @@ const AdminLoginPage = () => {
                     <button
                         type="submit"
                         disabled={loading}
-                        className="w-full btn-primary h-14 flex items-center justify-center space-x-3 text-lg group overflow-hidden"
+                        className="w-full btn-primary h-11 flex items-center justify-center gap-2 text-sm"
                     >
                         {loading ? (
-                            <div className="w-6 h-6 border-3 border-white border-t-transparent rounded-full animate-spin" />
+                            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                         ) : (
                             <>
-                                <span>Unseal Access</span>
-                                <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
+                                <span>Sign In</span>
+                                <ArrowRight size={15} />
                             </>
                         )}
                     </button>
                 </form>
 
-                <div className="mt-12 text-center text-xs text-light font-medium uppercase tracking-widest pt-8 border-t border-gray-50">
-                    Handcrafted in India • IP Protected
+                <div className="pt-4 border-t border-black/[0.06] text-center">
+                    <Link href="/" className="text-xs text-light hover:text-dark">
+                        Back to Storefront
+                    </Link>
                 </div>
-            </motion.div>
+            </div>
         </div>
     );
-};
-
-export default AdminLoginPage;
+}

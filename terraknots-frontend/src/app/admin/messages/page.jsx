@@ -38,7 +38,7 @@ const MessageManagementPage = () => {
     }, []);
 
     const updateStatus = async (id, status, extra = {}) => {
-        const result = await safePut(`/contact/${id}/status`, { status, ...extra });
+        const result = await safePut(`/contact/${id}`, { status, ...extra });
         if (result.success) {
             fetchMessages();
             if (selectedMessage?._id === id) {

@@ -11,6 +11,7 @@ const {
     getOrderConfirmationEmail,
     getAdminOrderNotificationEmail,
     getOrderStatusUpdateEmail,
+    getPaymentConfirmedEmail,
 } = require('../utils/sendEmail');
 const { validateOrder, sanitizeInput } = require('../utils/validators');
 
@@ -463,7 +464,7 @@ exports.trackOrder = async (req, res, next) => {
 // @access  Private/Admin
 exports.getAllOrders = async (req, res, next) => {
     try {
-        const { status, paymentStatus, search, page = 1, limit = 20 } = req.query;
+        const { status, paymentStatus, paymentMethod, search, page = 1, limit = 20 } = req.query;
 
         const query = {};
 
@@ -475,11 +476,28 @@ exports.getAllOrders = async (req, res, next) => {
             query.paymentStatus = paymentStatus;
         }
 
-        if (search) {
+        if (paymentMethod) {
+            query.paymentMethod = paymentMethod;
+        }
+
+        if (search && search.trim()) {
+            const term = search.trim();
+            const matchingUsers = await User.find({
+                $or: [
+                    { email: { $regex: term, $options: 'i' } },
+                    { name: { $regex: term, $options: 'i' } },
+                ],
+            })
+                .select('_id')
+                .lean();
+            const userIds = matchingUsers.map((u) => u._id);
+
             query.$or = [
-                { orderId: { $regex: search, $options: 'i' } },
-                { 'shippingAddress.fullName': { $regex: search, $options: 'i' } },
-                { manualPaymentTransactionId: { $regex: search, $options: 'i' } },
+                { orderId: { $regex: term, $options: 'i' } },
+                { 'shippingAddress.fullName': { $regex: term, $options: 'i' } },
+                { 'shippingAddress.phone': { $regex: term, $options: 'i' } },
+                { manualPaymentTransactionId: { $regex: term, $options: 'i' } },
+                ...(userIds.length ? [{ user: { $in: userIds } }] : []),
             ];
         }
 
@@ -542,7 +560,7 @@ exports.updateOrderStatus = async (req, res, next) => {
             customerEmail &&
             orderStatus &&
             orderStatus !== previousStatus &&
-            ['confirmed', 'shipped', 'delivered', 'cancelled'].includes(orderStatus)
+            ['confirmed', 'packed', 'shipped', 'delivered', 'cancelled'].includes(orderStatus)
         ) {
             sendEmail({
                 email: customerEmail,
@@ -599,7 +617,7 @@ exports.updatePaymentStatus = async (req, res, next) => {
     try {
         const { paymentStatus, transactionId } = req.body;
 
-        const order = await Order.findById(req.params.id);
+        const order = await Order.findById(req.params.id).populate('user', 'name email');
 
         if (!order) {
             return res.status(404).json({
@@ -608,6 +626,7 @@ exports.updatePaymentStatus = async (req, res, next) => {
             });
         }
 
+        const previousPaymentStatus = order.paymentStatus;
         order.paymentStatus = paymentStatus;
         if (transactionId) {
             if (order.paymentMethod === 'upi_manual') {
@@ -617,11 +636,108 @@ exports.updatePaymentStatus = async (req, res, next) => {
             }
         }
 
+        // Auto-confirm placed orders when payment is verified
+        if (paymentStatus === 'paid' && order.orderStatus === 'placed') {
+            order.orderStatus = 'confirmed';
+        }
+
         await order.save();
+
+        const customerEmail = order.user?.email || order.guestInfo?.email;
+        if (customerEmail && paymentStatus === 'paid' && previousPaymentStatus !== 'paid') {
+            sendEmail({
+                email: customerEmail,
+                subject: `Payment Verified & Order Confirmed — ${order.orderId} | TerraKnots`,
+                html: getPaymentConfirmedEmail(order, {
+                    name: order.user?.name || order.shippingAddress?.fullName,
+                }),
+            }).catch((err) => console.error('Payment confirmed email failed:', err.message));
+        }
 
         res.status(200).json({
             success: true,
             message: 'Payment status updated successfully',
+            order,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Resend order confirmation/admin emails (Admin)
+// @route   POST /api/orders/:id/resend-email
+// @access  Private/Admin
+exports.resendOrderEmail = async (req, res, next) => {
+    try {
+        const target = req.body?.target || 'both'; // 'customer' | 'admin' | 'both'
+        const order = await Order.findById(req.params.id).populate('user', 'name email phone');
+
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message: 'Order not found',
+            });
+        }
+
+        const settings = await Settings.findOne().lean().catch(() => null);
+        const customerInfo = {
+            name: order.user?.name || order.guestInfo?.name || order.shippingAddress?.fullName || 'Customer',
+            email: order.user?.email || order.guestInfo?.email || '',
+        };
+        const adminEmail = getAdminNotificationEmail(settings);
+
+        const errorsList = [];
+        let customerSent = order.customerEmailSent;
+        let adminSent = order.adminEmailSent;
+
+        if ((target === 'customer' || target === 'both') && customerInfo.email) {
+            try {
+                await sendEmail({
+                    email: customerInfo.email,
+                    subject: `Order Confirmed — ${order.orderId} | TerraKnots`,
+                    html: getOrderConfirmationEmail(order, customerInfo),
+                });
+                customerSent = true;
+            } catch (err) {
+                errorsList.push(`Customer email: ${err.message}`);
+            }
+        }
+
+        if ((target === 'admin' || target === 'both') && adminEmail) {
+            try {
+                await sendEmail({
+                    email: adminEmail,
+                    replyTo: customerInfo.email || undefined,
+                    subject: `Order ${order.orderId} (₹${order.totalAmount}) — ${customerInfo.name}`,
+                    html: getAdminOrderNotificationEmail(order, customerInfo),
+                });
+                adminSent = true;
+            } catch (err) {
+                errorsList.push(`Admin email: ${err.message}`);
+            }
+        }
+
+        order.customerEmailSent = customerSent;
+        order.adminEmailSent = adminSent;
+        order.emailLastError = errorsList.join(' | ');
+        await order.save();
+
+        if (errorsList.length > 0) {
+            return res.status(500).json({
+                success: false,
+                message: errorsList.join(' | '),
+                order,
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            message:
+                target === 'customer'
+                    ? `Order confirmation sent to ${customerInfo.email}`
+                    : target === 'admin'
+                    ? `Order alert sent to ${adminEmail}`
+                    : `Emails sent to ${customerInfo.email} and ${adminEmail}`,
             order,
         });
     } catch (error) {

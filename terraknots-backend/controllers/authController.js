@@ -219,46 +219,73 @@ exports.changePassword = async (req, res, next) => {
     }
 };
 
+const getAllowedResetBaseUrl = (req) => {
+    const origin = (req.headers.origin || '').trim().replace(/\/+$/, '');
+    const configured = (process.env.FRONTEND_URL || 'http://localhost:3000')
+        .split(',')
+        .map((u) => u.trim().replace(/\/+$/, ''))
+        .filter(Boolean);
+
+    if (
+        origin &&
+        (configured.includes(origin) ||
+            origin === 'http://localhost:3000' ||
+            /^https:\/\/[a-z0-9-]+(-[a-z0-9-]+)*\.vercel\.app$/i.test(origin))
+    ) {
+        return origin;
+    }
+    return configured[0] || 'http://localhost:3000';
+};
+
 // @desc    Forgot password
 // @route   POST /api/auth/forgot-password
 // @access  Public
 exports.forgotPassword = async (req, res, next) => {
     try {
-        const { email } = req.body;
+        const email = String(req.body.email || '').trim().toLowerCase();
 
-        const user = await User.findOne({ email: email.toLowerCase() });
+        if (!email) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please provide your email address',
+            });
+        }
+
+        const user = await User.findOne({ email });
 
         if (!user) {
             return res.status(404).json({
                 success: false,
-                message: 'No user found with this email',
+                message: 'No account found with this email',
             });
         }
 
         const resetToken = user.getResetPasswordToken();
         await user.save({ validateBeforeSave: false });
 
-        const resetUrl = `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
+        const baseUrl = getAllowedResetBaseUrl(req);
+        const resetUrl = `${baseUrl}/reset-password/${resetToken}`;
 
         try {
             await sendEmail({
                 email: user.email,
-                subject: 'Password Reset Request - TerraKnots',
+                subject: 'Password Reset Request — TerraKnots',
                 html: getPasswordResetEmail(resetUrl, user.name),
             });
 
             res.status(200).json({
                 success: true,
-                message: 'Password reset email sent',
+                message: 'Password reset link sent to your email',
             });
         } catch (emailError) {
+            console.error('Forgot password email failed:', emailError.message);
             user.resetPasswordToken = undefined;
             user.resetPasswordExpiry = undefined;
             await user.save({ validateBeforeSave: false });
 
             return res.status(500).json({
                 success: false,
-                message: 'Error sending email. Please try again later.',
+                message: 'Unable to send reset email right now. Please try again shortly.',
             });
         }
     } catch (error) {
@@ -271,6 +298,14 @@ exports.forgotPassword = async (req, res, next) => {
 // @access  Public
 exports.resetPassword = async (req, res, next) => {
     try {
+        const newPassword = String(req.body.password || '');
+        if (newPassword.length < 6) {
+            return res.status(400).json({
+                success: false,
+                message: 'Password must be at least 6 characters long',
+            });
+        }
+
         const resetPasswordToken = crypto
             .createHash('sha256')
             .update(req.params.resetToken)
@@ -284,11 +319,11 @@ exports.resetPassword = async (req, res, next) => {
         if (!user) {
             return res.status(400).json({
                 success: false,
-                message: 'Invalid or expired reset token',
+                message: 'Invalid or expired reset link. Please request a new one.',
             });
         }
 
-        user.password = req.body.password;
+        user.password = newPassword;
         user.resetPasswordToken = undefined;
         user.resetPasswordExpiry = undefined;
         await user.save();

@@ -153,17 +153,82 @@ exports.getProductById = async (req, res, next) => {
     }
 };
 
+// @desc    Get all products for admin (includes inactive/hidden)
+// @route   GET /api/products/admin/list
+// @access  Private/Admin
+exports.getAdminProducts = async (req, res, next) => {
+    try {
+        const {
+            category,
+            search,
+            status,
+            page = 1,
+            limit = 20,
+        } = req.query;
+
+        const query = {};
+
+        if (category && category !== 'All') {
+            query.category = category;
+        }
+
+        if (status === 'active') query.isActive = true;
+        else if (status === 'hidden') query.isActive = false;
+        else if (status === 'low_stock') query.stock = { $gt: 0, $lt: 5 };
+        else if (status === 'out_of_stock') query.stock = { $lte: 0 };
+
+        if (search && search.trim()) {
+            const term = search.trim();
+            query.$or = [
+                { name: { $regex: term, $options: 'i' } },
+                { category: { $regex: term, $options: 'i' } },
+                { tags: { $in: [new RegExp(term, 'i')] } },
+            ];
+        }
+
+        const skip = (Number(page) - 1) * Number(limit);
+        const products = await Product.find(query)
+            .sort({ createdAt: -1 })
+            .limit(Number(limit))
+            .skip(skip);
+
+        const total = await Product.countDocuments(query);
+
+        res.status(200).json({
+            success: true,
+            count: products.length,
+            total,
+            page: Number(page),
+            pages: Math.ceil(total / Number(limit)),
+            products,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 // @desc    Create product (Admin)
 // @route   POST /api/products
 // @access  Private/Admin
 exports.createProduct = async (req, res, next) => {
     try {
-        const product = await Product.create(req.body);
+        const payload = { ...req.body };
+        if (!payload.shortDescription && payload.fullDescription) {
+            payload.shortDescription = payload.fullDescription.slice(0, 200);
+        }
+        if (!payload.fullDescription && payload.shortDescription) {
+            payload.fullDescription = payload.shortDescription;
+        }
+        if (!payload.salePrice || Number(payload.salePrice) <= 0) {
+            delete payload.salePrice;
+        }
+        const product = await Product.create(payload);
 
         res.status(201).json({
             success: true,
             message: 'Product created successfully',
             product,
+            data: product,
         });
     } catch (error) {
         next(error);
@@ -175,7 +240,7 @@ exports.createProduct = async (req, res, next) => {
 // @access  Private/Admin
 exports.updateProduct = async (req, res, next) => {
     try {
-        let product = await Product.findById(req.params.id);
+        const product = await Product.findById(req.params.id);
 
         if (!product) {
             return res.status(404).json({
@@ -184,15 +249,44 @@ exports.updateProduct = async (req, res, next) => {
             });
         }
 
-        product = await Product.findByIdAndUpdate(req.params.id, req.body, {
-            new: true,
-            runValidators: true,
-        });
+        const allowedFields = [
+            'name',
+            'shortDescription',
+            'fullDescription',
+            'category',
+            'price',
+            'salePrice',
+            'stock',
+            'images',
+            'materials',
+            'careInstructions',
+            'dimensions',
+            'tags',
+            'isFeatured',
+            'isNewArrival',
+            'isBestseller',
+            'isActive',
+            'metaTitle',
+            'metaDescription',
+        ];
+
+        for (const field of allowedFields) {
+            if (req.body[field] !== undefined) {
+                if (field === 'salePrice' && (!req.body.salePrice || Number(req.body.salePrice) <= 0)) {
+                    product.salePrice = undefined;
+                } else {
+                    product[field] = req.body[field];
+                }
+            }
+        }
+
+        await product.save();
 
         res.status(200).json({
             success: true,
             message: 'Product updated successfully',
             product,
+            data: product,
         });
     } catch (error) {
         next(error);

@@ -1,39 +1,75 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import {
+    Search,
     ChevronLeft,
     ChevronRight,
-    Eye,
-    Truck,
-    CheckCircle,
-    Clock,
-    XCircle,
-    Search as SearchIcon
+    ArrowUpRight,
+    RefreshCw,
+    MailCheck,
+    MailWarning,
+    ShoppingBag,
 } from 'lucide-react';
-import { safeGet } from '@/lib/apiClient';
-import Link from 'next/link';
-import toast from 'react-hot-toast';
 import { format } from 'date-fns';
-import { motion, AnimatePresence } from 'framer-motion';
+import toast from 'react-hot-toast';
+import { safeGet } from '@/lib/apiClient';
+import { formatPrice } from '@/lib/utils';
 
-const OrderListPage = () => {
+const ORDER_STATUS_TABS = ['All', 'Placed', 'Confirmed', 'Packed', 'Shipped', 'Delivered', 'Cancelled'];
+
+const STATUS_BADGE = {
+    placed: 'bg-blue-50 text-blue-700 border-blue-200',
+    confirmed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    packed: 'bg-amber-50 text-amber-700 border-amber-200',
+    shipped: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    delivered: 'bg-green-50 text-green-700 border-green-200',
+    cancelled: 'bg-red-50 text-red-700 border-red-200',
+};
+
+const PAYMENT_BADGE = {
+    paid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    pending: 'bg-amber-50 text-amber-700 border-amber-200',
+    failed: 'bg-red-50 text-red-700 border-red-200',
+};
+
+const formatPaymentMethod = (method) => {
+    if (method === 'upi_manual') return 'Manual UPI';
+    if (method === 'cod') return 'Cash on Delivery';
+    if (method === 'razorpay') return 'Online';
+    return method || 'N/A';
+};
+
+export default function OrderListPage() {
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
+    const [total, setTotal] = useState(0);
     const [status, setStatus] = useState('All');
+    const [paymentMethod, setPaymentMethod] = useState('');
     const [search, setSearch] = useState('');
 
-    const fetchOrders = async () => {
+    const fetchOrders = useCallback(async () => {
         setLoading(true);
         try {
-            const data = await safeGet(`/orders?page=${page}&limit=10&status=${status === 'All' ? '' : status.toLowerCase()}&search=${search}`, {
-                orders: [],
-                pages: 1
+            const params = new URLSearchParams({
+                page: String(page),
+                limit: '15',
             });
-            setOrders(data?.orders || data?.data || []);
+            if (status !== 'All') params.set('status', status.toLowerCase());
+            if (paymentMethod) params.set('paymentMethod', paymentMethod);
+            if (search.trim()) params.set('search', search.trim());
+
+            const data = await safeGet(`/orders?${params.toString()}`, {
+                orders: [],
+                pages: 1,
+                total: 0,
+            });
+            setOrders(data?.orders || []);
             setTotalPages(data?.pages || 1);
+            setTotal(data?.total || 0);
         } catch (error) {
             console.error('Error fetching orders:', error);
             setOrders([]);
@@ -41,169 +77,283 @@ const OrderListPage = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [page, status, paymentMethod, search]);
 
     useEffect(() => {
-        fetchOrders();
-    }, [page, status]);
-
-    const getStatusStyle = (s) => {
-        switch (s?.toLowerCase()) {
-            case 'delivered': return 'bg-green-100 text-green-600';
-            case 'shipped': return 'bg-blue-100 text-blue-600';
-            case 'packed': return 'bg-purple-100 text-purple-600';
-            case 'confirmed': return 'bg-cyan-100 text-cyan-600';
-            case 'cancelled': return 'bg-red-100 text-red-600';
-            default: return 'bg-orange-100 text-orange-600';
-        }
-    };
-
-    const getStatusIcon = (s) => {
-        switch (s?.toLowerCase()) {
-            case 'delivered': return <CheckCircle size={14} />;
-            case 'shipped': return <Truck size={14} />;
-            case 'packed': return <Clock size={14} />;
-            case 'cancelled': return <XCircle size={14} />;
-            default: return <Clock size={14} />;
-        }
-    };
+        const timer = setTimeout(() => {
+            fetchOrders();
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [fetchOrders]);
 
     return (
-        <div className="space-y-8">
+        <div className="space-y-6">
             {/* Header */}
-            <div>
-                <h1 className="text-3xl font-heading font-bold text-dark">Order Registry</h1>
-                <p className="text-light italic font-accent text-lg">Tracks every knot that leaves the workshop.</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-semibold text-dark">Orders ({total})</h1>
+                    <p className="text-sm text-light">
+                        Verify UPI payments, update fulfillment statuses, and track customer emails.
+                    </p>
+                </div>
+                <button
+                    onClick={fetchOrders}
+                    disabled={loading}
+                    className="btn-secondary px-4 py-2 text-sm inline-flex items-center gap-2 self-start sm:self-auto"
+                >
+                    <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+                    <span>Refresh</span>
+                </button>
             </div>
 
-            {/* Toolbar */}
-            <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm flex flex-wrap items-center gap-4">
-                <div className="flex-1 min-w-[300px] relative group">
-                    <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-light group-focus-within:text-primary transition-colors" size={18} />
-                    <input
-                        type="text"
-                        placeholder="Search by Order ID or email..."
-                        className="w-full bg-background border-none rounded-2xl pl-12 pr-4 py-3 text-sm font-medium focus:ring-2 focus:ring-[#C4A882]/20 outline-none"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && fetchOrders()}
-                    />
+            {/* Filters */}
+            <div className="bg-white p-4 rounded-2xl border border-black/[0.06] shadow-card space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex-1 min-w-[240px] relative">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-light" size={16} />
+                        <input
+                            type="text"
+                            placeholder="Search order ID, customer name, email, phone, or UPI UTR..."
+                            className="input-field pl-10 py-2.5 text-sm"
+                            value={search}
+                            onChange={(e) => {
+                                setSearch(e.target.value);
+                                setPage(1);
+                            }}
+                        />
+                    </div>
+                    <select
+                        className="input-field w-auto py-2.5 text-sm"
+                        value={paymentMethod}
+                        onChange={(e) => {
+                            setPaymentMethod(e.target.value);
+                            setPage(1);
+                        }}
+                    >
+                        <option value="">All Payment Methods</option>
+                        <option value="upi_manual">Manual UPI</option>
+                        <option value="cod">Cash on Delivery</option>
+                    </select>
                 </div>
 
-                <div className="flex bg-background p-1.5 rounded-2xl overflow-x-auto no-scrollbar">
-                    {['All', 'Placed', 'Confirmed', 'Shipped', 'Delivered'].map(s => (
+                <div className="flex flex-wrap gap-1.5">
+                    {ORDER_STATUS_TABS.map((tab) => (
                         <button
-                            key={s}
-                            onClick={() => { setStatus(s); setPage(1); }}
-                            className={`px-6 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${status === s ? 'bg-[#C4A882] text-white shadow-md' : 'text-light hover:text-dark'
-                                }`}
+                            key={tab}
+                            onClick={() => {
+                                setStatus(tab);
+                                setPage(1);
+                            }}
+                            className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                                status === tab
+                                    ? 'bg-dark text-white'
+                                    : 'bg-off-white text-light hover:text-dark'
+                            }`}
                         >
-                            {s}
+                            {tab}
                         </button>
                     ))}
                 </div>
             </div>
 
-            {/* Table */}
-            <div className="bg-white rounded-[3rem] border border-gray-100 shadow-sm overflow-hidden min-h-[500px] relative">
+            {/* Orders Table */}
+            <div className="bg-white rounded-2xl border border-black/[0.06] shadow-card overflow-hidden">
                 <div className="overflow-x-auto">
-                    <table className="w-full text-left">
+                    <table className="w-full text-left border-collapse">
                         <thead>
-                            <tr className="bg-background/50">
-                                <th className="px-8 py-6 text-[10px] font-bold uppercase tracking-widest text-light">Order ID</th>
-                                <th className="px-8 py-6 text-[10px] font-bold uppercase tracking-widest text-light">Customer</th>
-                                <th className="px-8 py-6 text-[10px] font-bold uppercase tracking-widest text-light">Placed On</th>
-                                <th className="px-8 py-6 text-[10px] font-bold uppercase tracking-widest text-light">Total</th>
-                                <th className="px-8 py-6 text-[10px] font-bold uppercase tracking-widest text-light">Method</th>
-                                <th className="px-8 py-6 text-[10px] font-bold uppercase tracking-widest text-light">Status</th>
-                                <th className="px-8 py-6 text-[10px] font-bold uppercase tracking-widest text-light text-right">Action</th>
+                            <tr className="bg-off-white/70 border-b border-black/[0.06]">
+                                <th className="px-5 py-3.5 text-xs font-medium text-light">Order</th>
+                                <th className="px-5 py-3.5 text-xs font-medium text-light">Customer</th>
+                                <th className="px-5 py-3.5 text-xs font-medium text-light">Items</th>
+                                <th className="px-5 py-3.5 text-xs font-medium text-light">Payment</th>
+                                <th className="px-5 py-3.5 text-xs font-medium text-light">Emails</th>
+                                <th className="px-5 py-3.5 text-xs font-medium text-light">Status</th>
+                                <th className="px-5 py-3.5 text-xs font-medium text-light text-right">Total</th>
+                                <th className="px-5 py-3.5 text-xs font-medium text-light text-right">Action</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-50">
-                            <AnimatePresence mode="popLayout">
-                                {(orders || []).map((order, idx) => (
-                                    <motion.tr
-                                        key={order?._id || idx}
-                                        initial={{ opacity: 0, y: 10 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        transition={{ delay: idx * 0.03 }}
-                                        className="group hover:bg-background/30 transition-colors"
-                                    >
-                                        <td className="px-8 py-6">
-                                            <div className="text-sm font-bold text-[#C4A882]">#{order?.orderId || 'N/A'}</div>
+                        <tbody className="divide-y divide-black/[0.05]">
+                            {loading ? (
+                                [...Array(6)].map((_, i) => (
+                                    <tr key={i}>
+                                        <td colSpan={8} className="px-5 py-4">
+                                            <div className="h-10 bg-off-white rounded-xl animate-pulse" />
                                         </td>
-                                        <td className="px-8 py-6">
-                                            <div className="text-sm font-bold text-dark">{order?.user?.name || order?.guestInfo?.name || 'Guest'}</div>
-                                            <div className="text-[10px] text-light">{order?.user?.email || order?.guestInfo?.email || ''}</div>
-                                        </td>
-                                        <td className="px-8 py-6 text-xs text-light font-medium">
-                                            {order?.createdAt ? format(new Date(order.createdAt), 'dd MMM yyyy') : 'N/A'}
-                                        </td>
-                                        <td className="px-8 py-6">
-                                            <div className="text-sm font-bold text-dark">₹{order?.totalAmount || 0}</div>
-                                            <div className="text-[10px] text-light">{(order?.items?.length || 0)} Items</div>
-                                        </td>
-                                        <td className="px-8 py-6">
-                                            <span className="text-[10px] font-bold uppercase tracking-widest text-light border border-gray-100 px-2 py-1 rounded-lg bg-white">
-                                                {order?.paymentMethod || 'N/A'}
-                                            </span>
-                                        </td>
-                                        <td className="px-8 py-6">
-                                            <div className={`inline-flex items-center space-x-2 px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${getStatusStyle(order?.orderStatus)}`}>
-                                                {getStatusIcon(order?.orderStatus)}
-                                                <span>{order?.orderStatus || 'N/A'}</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-8 py-6 text-right">
-                                            <Link
-                                                href={`/admin/orders/${order?._id}`}
-                                                className="p-3 bg-background text-[#C4A882] rounded-xl hover:bg-[#C4A882] hover:text-white transition-all inline-block"
-                                            >
-                                                <Eye size={18} />
-                                            </Link>
-                                        </td>
-                                    </motion.tr>
-                                ))}
-                            </AnimatePresence>
+                                    </tr>
+                                ))
+                            ) : orders.length > 0 ? (
+                                orders.map((order) => {
+                                    const customerName =
+                                        order?.user?.name ||
+                                        order?.guestInfo?.name ||
+                                        order?.shippingAddress?.fullName ||
+                                        'Customer';
+                                    const customerEmail = order?.user?.email || order?.guestInfo?.email || '';
+                                    const customerPhone =
+                                        order?.user?.phone || order?.shippingAddress?.phone || '';
+                                    const firstItem = order?.items?.[0]?.name || 'Order items';
+                                    const extraCount = Math.max(0, (order?.items?.length || 1) - 1);
+
+                                    return (
+                                        <tr
+                                            key={order._id}
+                                            className="hover:bg-off-white/50 transition-colors"
+                                        >
+                                            <td className="px-5 py-4 whitespace-nowrap">
+                                                <Link
+                                                    href={`/admin/orders/${order._id}`}
+                                                    className="text-sm font-semibold text-dark hover:text-primary"
+                                                >
+                                                    #{order.orderId}
+                                                </Link>
+                                                <div className="text-xs text-light mt-0.5">
+                                                    {order.createdAt
+                                                        ? format(new Date(order.createdAt), 'dd MMM yyyy, hh:mm a')
+                                                        : '—'}
+                                                </div>
+                                            </td>
+
+                                            <td className="px-5 py-4">
+                                                <div className="text-sm font-medium text-dark">{customerName}</div>
+                                                <div className="text-xs text-light truncate max-w-[200px]">
+                                                    {customerEmail || customerPhone || '—'}
+                                                </div>
+                                            </td>
+
+                                            <td className="px-5 py-4">
+                                                <div className="text-sm text-dark truncate max-w-[180px]">
+                                                    {firstItem}
+                                                    {extraCount > 0 ? ` +${extraCount} more` : ''}
+                                                </div>
+                                                <div className="text-xs text-light">
+                                                    {order.items?.reduce((acc, item) => acc + (item.quantity || 1), 0) || 0}{' '}
+                                                    units
+                                                </div>
+                                            </td>
+
+                                            <td className="px-5 py-4">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="text-xs font-medium text-dark">
+                                                        {formatPaymentMethod(order.paymentMethod)}
+                                                    </span>
+                                                    <span
+                                                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border capitalize ${
+                                                            PAYMENT_BADGE[order.paymentStatus] ||
+                                                            PAYMENT_BADGE.pending
+                                                        }`}
+                                                    >
+                                                        {order.paymentStatus || 'pending'}
+                                                    </span>
+                                                </div>
+                                                {order.manualPaymentTransactionId && (
+                                                    <div className="text-[11px] text-light mt-0.5 font-mono">
+                                                        UTR: {order.manualPaymentTransactionId}
+                                                    </div>
+                                                )}
+                                            </td>
+
+                                            <td className="px-5 py-4 whitespace-nowrap">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span
+                                                        title={
+                                                            order.customerEmailSent
+                                                                ? 'Customer confirmation email sent'
+                                                                : 'Customer confirmation email not sent yet'
+                                                        }
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                                                            order.customerEmailSent
+                                                                ? 'bg-emerald-50 text-emerald-700'
+                                                                : 'bg-amber-50 text-amber-700'
+                                                        }`}
+                                                    >
+                                                        {order.customerEmailSent ? (
+                                                            <MailCheck size={12} />
+                                                        ) : (
+                                                            <MailWarning size={12} />
+                                                        )}
+                                                        <span>Customer</span>
+                                                    </span>
+                                                    <span
+                                                        title={
+                                                            order.adminEmailSent
+                                                                ? 'Owner notification email sent'
+                                                                : 'Owner notification email not sent yet'
+                                                        }
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                                                            order.adminEmailSent
+                                                                ? 'bg-emerald-50 text-emerald-700'
+                                                                : 'bg-amber-50 text-amber-700'
+                                                        }`}
+                                                    >
+                                                        <span>Owner</span>
+                                                    </span>
+                                                </div>
+                                            </td>
+
+                                            <td className="px-5 py-4 whitespace-nowrap">
+                                                <span
+                                                    className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium border capitalize ${
+                                                        STATUS_BADGE[order.orderStatus] || STATUS_BADGE.placed
+                                                    }`}
+                                                >
+                                                    {order.orderStatus || 'placed'}
+                                                </span>
+                                            </td>
+
+                                            <td className="px-5 py-4 text-right whitespace-nowrap">
+                                                <span className="text-sm font-semibold text-dark">
+                                                    {formatPrice(order.totalAmount || 0)}
+                                                </span>
+                                            </td>
+
+                                            <td className="px-5 py-4 text-right whitespace-nowrap">
+                                                <Link
+                                                    href={`/admin/orders/${order._id}`}
+                                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-off-white hover:bg-dark hover:text-white text-dark text-xs font-medium transition-colors"
+                                                >
+                                                    <span>Manage</span>
+                                                    <ArrowUpRight size={13} />
+                                                </Link>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
+                            ) : (
+                                <tr>
+                                    <td colSpan={8} className="px-5 py-16 text-center">
+                                        <ShoppingBag className="mx-auto text-light/50 mb-3" size={28} />
+                                        <p className="text-sm font-medium text-dark">No orders found</p>
+                                        <p className="text-xs text-light mt-1">
+                                            Try adjusting your status tab, payment filter, or search term.
+                                        </p>
+                                    </td>
+                                </tr>
+                            )}
                         </tbody>
                     </table>
                 </div>
 
-                {loading && (
-                    <div className="absolute inset-0 bg-white/60 backdrop-blur-[2px] flex items-center justify-center z-10">
-                        <div className="w-10 h-10 border-4 border-[#C4A882] border-t-transparent rounded-full animate-spin" />
-                    </div>
-                )}
-
-                {/* Empty State */}
-                {!loading && (orders || []).length === 0 && (
-                  <div className="py-32 flex flex-col items-center justify-center space-y-4">
-                      <div className="w-20 h-20 bg-background rounded-full flex items-center justify-center text-[#C4A882]/30">
-                          <Package className="w-10 h-10" />
-                      </div>
-                      <p className="text-lg font-bold text-dark">No orders found.</p>
-                      <button onClick={() => { setSearch(''); setStatus('All'); fetchOrders(); }} className="text-sm font-bold text-[#C4A882] underline">Clear all filters</button>
-                  </div>
-                )}
-
-                {/* Pagination */}
                 {totalPages > 1 && (
-                    <div className="px-8 py-8 border-t border-gray-50 flex items-center justify-between">
-                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-light">Page {page} of {totalPages}</p>
-                        <div className="flex items-center space-x-2">
+                    <div className="px-5 py-4 border-t border-black/[0.06] flex items-center justify-between">
+                        <span className="text-xs text-light">
+                            Page {page} of {totalPages}
+                        </span>
+                        <div className="flex items-center gap-2">
                             <button
                                 disabled={page === 1}
-                                onClick={() => setPage(p => p - 1)}
-                                className="p-3 bg-background rounded-xl disabled:opacity-30 hover:bg-[#C4A882]/5 text-[#C4A882] transition-colors"
+                                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                                className="p-2 rounded-lg border border-black/10 text-dark disabled:opacity-40 hover:bg-off-white transition-colors"
+                                aria-label="Previous page"
                             >
-                                <ChevronLeft size={18} />
+                                <ChevronLeft size={16} />
                             </button>
                             <button
                                 disabled={page === totalPages}
-                                onClick={() => setPage(p => p + 1)}
-                                className="p-3 bg-background rounded-xl disabled:opacity-30 hover:bg-[#C4A882]/5 text-[#C4A882] transition-colors"
+                                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                                className="p-2 rounded-lg border border-black/10 text-dark disabled:opacity-40 hover:bg-off-white transition-colors"
+                                aria-label="Next page"
                             >
-                                <ChevronRight size={18} />
+                                <ChevronRight size={16} />
                             </button>
                         </div>
                     </div>
@@ -211,6 +361,4 @@ const OrderListPage = () => {
             </div>
         </div>
     );
-};
-
-export default OrderListPage;
+}

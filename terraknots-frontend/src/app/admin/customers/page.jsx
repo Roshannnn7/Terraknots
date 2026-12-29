@@ -24,7 +24,12 @@ const CustomerListPage = () => {
     const fetchCustomers = async () => {
         setLoading(true);
         try {
-            const data = await safeGet(`/admin/customers?page=${page}&limit=10&search=${search}`, {
+            const params = new URLSearchParams({
+                page: String(page),
+                limit: '15',
+            });
+            if (search.trim()) params.set('search', search.trim());
+            const data = await safeGet(`/admin/customers?${params.toString()}`, {
                 customers: [],
                 pages: 1
             });
@@ -39,8 +44,11 @@ const CustomerListPage = () => {
     };
 
     useEffect(() => {
-        fetchCustomers();
-    }, [page]);
+        const timer = setTimeout(() => {
+            fetchCustomers();
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [page, search]);
 
     return (
         <div className="space-y-8">
@@ -58,7 +66,10 @@ const CustomerListPage = () => {
                         placeholder="Search by name or email..."
                         className="w-full bg-background border-none rounded-2xl pl-12 pr-4 py-3 text-sm font-medium focus:ring-2 focus:ring-[#C4A882]/20 outline-none"
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) => {
+                            setSearch(e.target.value);
+                            setPage(1);
+                        }}
                         onKeyDown={(e) => e.key === 'Enter' && fetchCustomers()}
                     />
                 </div>

@@ -9,6 +9,7 @@ const {
     updateOrderStatus,
     updateTracking,
     updatePaymentStatus,
+    resendOrderEmail,
     cancelOrder,
     getOrderStats,
 } = require('../controllers/orderController');
@@ -27,6 +28,7 @@ router.put('/:id/status', protect, admin, updateOrderStatus);
 router.put('/:id/tracking', protect, admin, updateTracking);
 router.put('/:id/payment', protect, admin, updatePaymentStatus);
 router.put('/:id/payment-status', protect, admin, updatePaymentStatus);
+router.post('/:id/resend-email', protect, admin, resendOrderEmail);
 router.put('/:id/cancel', protect, cancelOrder);
 
 module.exports = router;
