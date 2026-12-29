@@ -18,7 +18,10 @@ export default function AdminLoginPage() {
         e.preventDefault();
         setLoading(true);
         try {
-            const { data } = await api.post('/auth/login', { email, password });
+            const { data } = await api.post('/auth/login', {
+                email: email.trim().toLowerCase(),
+                password,
+            });
             if (data.user.role !== 'admin') {
                 toast.error('Access denied: Admin privileges required');
                 return;
@@ -58,7 +61,7 @@ export default function AdminLoginPage() {
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 className="input-field pl-10"
-                                placeholder="admin@terraknots.com"
+                                placeholder="terraknotshere@gmail.com"
                             />
                         </div>
                     </div>

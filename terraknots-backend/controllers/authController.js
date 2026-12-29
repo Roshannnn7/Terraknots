@@ -23,7 +23,8 @@ exports.register = async (req, res, next) => {
             });
         }
 
-        const userExists = await User.findOne({ email: email.toLowerCase() });
+        const normalizedEmail = String(email).trim().toLowerCase();
+        const userExists = await User.findOne({ email: normalizedEmail });
 
         if (userExists) {
             return res.status(400).json({
@@ -32,11 +33,22 @@ exports.register = async (req, res, next) => {
             });
         }
 
+        const ownerAdminEmail = (
+            process.env.ADMIN_LOGIN_EMAIL ||
+            process.env.ADMIN_EMAIL ||
+            'terraknotshere@gmail.com'
+        )
+            .trim()
+            .toLowerCase();
+        const existingAdmins = await User.countDocuments({ role: 'admin' });
+        const role = existingAdmins === 0 && normalizedEmail === ownerAdminEmail ? 'admin' : 'user';
+
         const user = await User.create({
-            name,
-            email: email.toLowerCase(),
+            name: String(name).trim(),
+            email: normalizedEmail,
             phone,
             password,
+            role,
         });
 
         const token = generateToken(user._id);
@@ -93,7 +105,8 @@ exports.login = async (req, res, next) => {
             });
         }
 
-        const user = await User.findOne({ email: email.toLowerCase() }).select('+password');
+        const normalizedEmail = String(email || '').trim().toLowerCase();
+        const user = await User.findOne({ email: normalizedEmail }).select('+password');
 
         if (!user) {
             return res.status(401).json({
@@ -213,6 +226,90 @@ exports.changePassword = async (req, res, next) => {
         res.status(200).json({
             success: true,
             message: 'Password changed successfully',
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Update admin login email and/or password
+// @route   PUT /api/auth/admin-credentials
+// @access  Private/Admin
+exports.updateAdminCredentials = async (req, res, next) => {
+    try {
+        const currentPassword = String(req.body.currentPassword || '');
+        const newEmailRaw = req.body.newEmail !== undefined ? String(req.body.newEmail).trim().toLowerCase() : '';
+        const newPassword = req.body.newPassword !== undefined ? String(req.body.newPassword) : '';
+
+        if (!currentPassword) {
+            return res.status(400).json({
+                success: false,
+                message: 'Current password is required to update admin credentials',
+            });
+        }
+
+        if (!newEmailRaw && !newPassword) {
+            return res.status(400).json({
+                success: false,
+                message: 'Provide a new email or a new password',
+            });
+        }
+
+        const user = await User.findById(req.user._id).select('+password');
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: 'User not found',
+            });
+        }
+
+        const isPasswordMatch = await user.comparePassword(currentPassword);
+        if (!isPasswordMatch) {
+            return res.status(401).json({
+                success: false,
+                message: 'Current password is incorrect',
+            });
+        }
+
+        if (newEmailRaw && newEmailRaw !== user.email) {
+            const emailTaken = await User.findOne({
+                email: newEmailRaw,
+                _id: { $ne: user._id },
+            });
+            if (emailTaken) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'That email address is already used by another account',
+                });
+            }
+            user.email = newEmailRaw;
+        }
+
+        if (newPassword) {
+            if (newPassword.length < 6) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'New password must be at least 6 characters long',
+                });
+            }
+            user.password = newPassword;
+        }
+
+        await user.save();
+
+        const token = generateToken(user._id);
+        res.status(200).json({
+            success: true,
+            message: 'Admin login credentials updated successfully',
+            token,
+            user: {
+                _id: user._id,
+                name: user.name,
+                email: user.email,
+                phone: user.phone,
+                address: user.address,
+                role: user.role,
+            },
         });
     } catch (error) {
         next(error);

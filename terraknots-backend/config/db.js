@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const ensureAdmin = require('../utils/ensureAdmin');
 
 const connectDB = async () => {
   try {
@@ -12,6 +13,7 @@ const connectDB = async () => {
     });
 
     console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
+    await ensureAdmin();
   } catch (error) {
     console.error(`❌ MongoDB Connection Error: ${error.message}`);
     process.exit(1);

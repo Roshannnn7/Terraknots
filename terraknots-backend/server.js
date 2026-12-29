@@ -78,6 +78,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     uptime: process.uptime(),
     emailConfigured,
+    adminBootstrapEnabled: true,
     timestamp: new Date().toISOString(),
   });
 });

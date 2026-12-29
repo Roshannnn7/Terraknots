@@ -1,9 +1,10 @@
 'use client';
 import { useState, useEffect } from 'react';
 import axios from 'axios';
+import Cookies from 'js-cookie';
 import toast from 'react-hot-toast';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || '';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
 const TABS = [
   { id: 'general', label: 'General', icon: '🏪' },
@@ -13,7 +14,8 @@ const TABS = [
   { id: 'shipping', label: 'Shipping', icon: '🚚' },
   { id: 'notifications', label: 'Notifications', icon: '🔔' },
   { id: 'social', label: 'Social & SEO', icon: '🔗' },
-  { id: 'policies', label: 'Policies & FAQ', icon: '📄' }
+  { id: 'policies', label: 'Policies & FAQ', icon: '📄' },
+  { id: 'security', label: 'Admin Login', icon: '🔐' }
 ];
 
 export default function SettingsPage() {
@@ -172,6 +174,7 @@ export default function SettingsPage() {
           {activeTab === 'notifications' && <NotificationsTab settings={settings} updateField={updateField} />}
           {activeTab === 'social' && <SocialTab settings={settings} updateField={updateField} />}
           {activeTab === 'policies' && <PoliciesTab settings={settings} updateField={updateField} />}
+          {activeTab === 'security' && <SecurityTab />}
         </div>
       </div>
     </div>
@@ -427,6 +430,135 @@ function PoliciesTab({ settings, updateField }) {
         <Field type="textarea" label="Terms & Conditions" value={settings?.termsConditions} onChange={v => updateField('termsConditions', v)} rows={6} />
       </div>
     </div>
+  );
+}
+
+function SecurityTab() {
+  const [newEmail, setNewEmail] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingCreds, setSavingCreds] = useState(false);
+
+  useEffect(() => {
+    const loadProfile = async () => {
+      try {
+        const token = localStorage.getItem('adminToken') || localStorage.getItem('token') || Cookies.get('token');
+        if (!token) return;
+        const res = await axios.get(`${API_URL}/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res?.data?.user?.email) {
+          setNewEmail(res.data.user.email);
+        }
+      } catch {
+        try {
+          const savedUser = Cookies.get('user');
+          if (savedUser) setNewEmail(JSON.parse(savedUser).email || '');
+        } catch {}
+      }
+    };
+    loadProfile();
+  }, []);
+
+  const handleUpdateCredentials = async (e) => {
+    e.preventDefault();
+    if (!currentPassword) {
+      toast.error('Please enter your current password');
+      return;
+    }
+    if (newPassword && newPassword.length < 6) {
+      toast.error('New password must be at least 6 characters');
+      return;
+    }
+    if (newPassword && newPassword !== confirmPassword) {
+      toast.error('New passwords do not match');
+      return;
+    }
+
+    setSavingCreds(true);
+    try {
+      const token = localStorage.getItem('adminToken') || localStorage.getItem('token') || Cookies.get('token');
+      const res = await axios.put(
+        `${API_URL}/auth/admin-credentials`,
+        {
+          currentPassword,
+          newEmail: newEmail.trim().toLowerCase(),
+          ...(newPassword ? { newPassword } : {}),
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      if (res?.data?.token) {
+        localStorage.setItem('token', res.data.token);
+        localStorage.setItem('adminToken', res.data.token);
+        Cookies.set('token', res.data.token, { expires: 30 });
+      }
+      if (res?.data?.user) {
+        Cookies.set('user', JSON.stringify(res.data.user), { expires: 30 });
+        setNewEmail(res.data.user.email || newEmail);
+      }
+
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      toast.success(res?.data?.message || 'Admin login email & password updated');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to update admin credentials');
+    } finally {
+      setSavingCreds(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleUpdateCredentials} className="space-y-5 max-w-lg">
+      <div>
+        <h2 className="text-2xl font-serif text-[#2C2C2C]">🔐 Admin ID & Password</h2>
+        <p className="text-xs text-gray-500 mt-1">
+          Change the email address (ID) and password used to sign in to /admin/login.
+        </p>
+      </div>
+
+      <Field
+        type="email"
+        label="Admin Login Email (ID)"
+        value={newEmail}
+        onChange={setNewEmail}
+        placeholder="terraknotshere@gmail.com"
+      />
+
+      <Field
+        type="password"
+        label="Current Password *"
+        value={currentPassword}
+        onChange={setCurrentPassword}
+        placeholder="Enter current password to confirm"
+      />
+
+      <Field
+        type="password"
+        label="New Password (leave blank to keep current)"
+        value={newPassword}
+        onChange={setNewPassword}
+        placeholder="Minimum 6 characters"
+      />
+
+      <Field
+        type="password"
+        label="Confirm New Password"
+        value={confirmPassword}
+        onChange={setConfirmPassword}
+        placeholder="Re-enter new password"
+      />
+
+      <button
+        type="submit"
+        disabled={savingCreds}
+        className="px-6 py-3 bg-[#1D1D1F] text-white rounded-full text-sm font-medium disabled:opacity-50 hover:bg-black transition-colors"
+      >
+        {savingCreds ? 'Updating...' : 'Update Admin Email & Password'}
+      </button>
+    </form>
   );
 }
 

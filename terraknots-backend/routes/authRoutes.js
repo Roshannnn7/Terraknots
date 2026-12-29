@@ -6,6 +6,7 @@ const {
     getMe,
     updateProfile,
     changePassword,
+    updateAdminCredentials,
     forgotPassword,
     resetPassword,
     addAddress,
@@ -13,6 +14,7 @@ const {
     deleteAddress,
 } = require('../controllers/authController');
 const { protect } = require('../middleware/auth');
+const { admin } = require('../middleware/admin');
 
 router.post('/register', register);
 router.post('/login', login);
@@ -22,6 +24,7 @@ router.post('/reset-password/:resetToken', resetPassword);
 router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfile);
 router.put('/change-password', protect, changePassword);
+router.put('/admin-credentials', protect, admin, updateAdminCredentials);
 
 router.post('/addresses', protect, addAddress);
 router.put('/addresses/:addressId', protect, updateAddress);
