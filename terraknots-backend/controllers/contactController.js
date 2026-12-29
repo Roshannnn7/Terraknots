@@ -1,31 +1,37 @@
 const Contact = require('../models/Contact');
-const { sendEmail } = require('../utils/sendEmail');
+const Settings = require('../models/Settings');
+const { sendEmail, getAdminNotificationEmail } = require('../utils/sendEmail');
 
 exports.createContact = async (req, res, next) => {
     try {
         const contact = await Contact.create(req.body);
+        const settings = await Settings.findOne().lean().catch(() => null);
 
-        // Send email to admin
-        try {
+        if (settings?.notifications?.emailOnNewMessage !== false) {
+            const adminEmail = getAdminNotificationEmail(settings);
             await sendEmail({
-                email: process.env.SMTP_EMAIL,
-                subject: `New Contact Form - ${req.body.subject}`,
+                email: adminEmail,
+                replyTo: req.body.email,
+                subject: `New Contact Message — ${req.body.subject}`,
                 html: `
-          <h2>New Contact Form Submission</h2>
-          <p><strong>Name:</strong> ${req.body.name}</p>
-          <p><strong>Email:</strong> ${req.body.email}</p>
-          <p><strong>Subject:</strong> ${req.body.subject}</p>
-          <p><strong>Message:</strong></p>
-          <p>${req.body.message}</p>
-        `,
+                  <div style="font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#1D1D1F;max-width:560px;margin:0 auto;">
+                    <h2 style="margin-bottom:12px;">New Contact Form Message</h2>
+                    <p><strong>Name:</strong> ${req.body.name}</p>
+                    <p><strong>Email:</strong> ${req.body.email}</p>
+                    <p><strong>Phone:</strong> ${req.body.phone || 'Not provided'}</p>
+                    <p><strong>Subject:</strong> ${req.body.subject}</p>
+                    <p><strong>Message:</strong></p>
+                    <p style="background:#FAF9F6;padding:12px;border-radius:8px;">${req.body.message}</p>
+                  </div>
+                `,
+            }).catch((emailError) => {
+                console.error('Error sending contact notification:', emailError.message);
             });
-        } catch (emailError) {
-            console.error('Error sending admin notification:', emailError);
         }
 
         res.status(201).json({
             success: true,
-            message: 'Your message has been sent successfully! We\'ll respond within 24-48 hours.',
+            message: "Your message has been sent. We'll respond within 24 hours.",
             contact,
         });
     } catch (error) {
@@ -63,7 +69,7 @@ exports.updateContactStatus = async (req, res, next) => {
     try {
         const contact = await Contact.findByIdAndUpdate(
             req.params.id,
-            req.body, // Support updating status and adminNotes
+            req.body,
             { new: true, runValidators: true }
         );
 

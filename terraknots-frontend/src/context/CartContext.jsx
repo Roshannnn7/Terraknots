@@ -1,122 +1,147 @@
 'use client';
 
-import { createContext, useState, useEffect, useContext } from 'react';
+import { createContext, useState, useEffect, useContext, useCallback } from 'react';
 import { useAuth } from './AuthContext';
 import api from '@/lib/api';
 
 const CartContext = createContext();
 
+const normalizeCartItems = (items = []) =>
+    (Array.isArray(items) ? items : []).filter((item) => item && item.product && item.product._id);
+
 export const CartProvider = ({ children }) => {
     const [cart, setCart] = useState([]);
     const [loading, setLoading] = useState(true);
-    const { user, isAuthenticated } = useAuth();
+    const { isAuthenticated, loading: authLoading } = useAuth();
 
-    // Load cart on mount
-    useEffect(() => {
-        const loadCart = async () => {
-            if (isAuthenticated) {
-                try {
-                    const { data } = await api.get('/cart');
-                    setCart(data.cart.items);
-                } catch (error) {
-                    console.error('Error loading cart:', error);
-                }
-            } else {
-                const localCart = localStorage.getItem('terra_cart');
-                if (localCart) {
-                    setCart(JSON.parse(localCart));
-                }
-            }
-            setLoading(false);
-        };
-        loadCart();
-    }, [isAuthenticated]);
+    const loadAndSyncCart = useCallback(async () => {
+        if (authLoading) return;
 
-    // Sync cart with local storage for guests
-    useEffect(() => {
-        if (!isAuthenticated) {
-            localStorage.setItem('terra_cart', JSON.stringify(cart));
-        }
-    }, [cart, isAuthenticated]);
-
-    const addToCart = async (product, quantity = 1) => {
         if (isAuthenticated) {
             try {
-                const { data } = await api.post('/cart', { productId: product._id, quantity });
-                setCart(data.cart.items);
+                let localItems = [];
+                try {
+                    const raw = localStorage.getItem('terra_cart');
+                    if (raw) {
+                        localItems = normalizeCartItems(JSON.parse(raw));
+                    }
+                } catch {}
+
+                if (localItems.length > 0) {
+                    const syncPayload = localItems.map((item) => ({
+                        productId: item.product._id,
+                        quantity: item.quantity,
+                    }));
+                    const { data } = await api.post('/cart/sync', { items: syncPayload });
+                    setCart(normalizeCartItems(data?.cart?.items));
+                    localStorage.removeItem('terra_cart');
+                } else {
+                    const { data } = await api.get('/cart');
+                    setCart(normalizeCartItems(data?.cart?.items));
+                }
             } catch (error) {
-                throw error;
+                console.error('Error loading cart:', error);
             }
         } else {
-            const existingItem = cart.find(item => item.product._id === product._id);
+            try {
+                const localCart = localStorage.getItem('terra_cart');
+                if (localCart) {
+                    setCart(normalizeCartItems(JSON.parse(localCart)));
+                } else {
+                    setCart([]);
+                }
+            } catch {
+                setCart([]);
+            }
+        }
+        setLoading(false);
+    }, [isAuthenticated, authLoading]);
+
+    useEffect(() => {
+        loadAndSyncCart();
+    }, [loadAndSyncCart]);
+
+    useEffect(() => {
+        if (!authLoading && !isAuthenticated) {
+            localStorage.setItem('terra_cart', JSON.stringify(cart));
+        }
+    }, [cart, isAuthenticated, authLoading]);
+
+    const addToCart = async (product, quantity = 1) => {
+        if (!product?._id) return;
+
+        if (isAuthenticated) {
+            const { data } = await api.post('/cart', { productId: product._id, quantity });
+            setCart(normalizeCartItems(data?.cart?.items));
+        } else {
+            const existingItem = cart.find((item) => item.product._id === product._id);
+            const maxStock = typeof product.stock === 'number' ? product.stock : 99;
             if (existingItem) {
-                setCart(cart.map(item =>
-                    item.product._id === product._id
-                        ? { ...item, quantity: item.quantity + quantity }
-                        : item
-                ));
+                const nextQty = Math.min(existingItem.quantity + quantity, maxStock);
+                if (nextQty <= existingItem.quantity && existingItem.quantity >= maxStock) {
+                    throw new Error(`Only ${maxStock} left in stock`);
+                }
+                setCart(
+                    cart.map((item) =>
+                        item.product._id === product._id
+                            ? { ...item, quantity: nextQty }
+                            : item
+                    )
+                );
             } else {
-                setCart([...cart, { product, quantity }]);
+                setCart([...cart, { product, quantity: Math.min(quantity, maxStock) }]);
             }
         }
     };
 
     const updateQuantity = async (itemId, quantity) => {
+        if (quantity <= 0) {
+            await removeFromCart(itemId);
+            return;
+        }
+
         if (isAuthenticated) {
-            try {
-                const { data } = await api.put(`/cart/${itemId}`, { quantity });
-                setCart(data.cart.items);
-            } catch (error) {
-                throw error;
-            }
+            const { data } = await api.put(`/cart/${itemId}`, { quantity });
+            setCart(normalizeCartItems(data?.cart?.items));
         } else {
-            if (quantity <= 0) {
-                removeFromCart(itemId);
-            } else {
-                setCart(cart.map(item =>
-                    item.product._id === itemId
-                        ? { ...item, quantity }
-                        : item
-                ));
-            }
+            setCart(
+                cart.map((item) =>
+                    item.product._id === itemId ? { ...item, quantity } : item
+                )
+            );
         }
     };
 
     const removeFromCart = async (itemId) => {
         if (isAuthenticated) {
-            try {
-                const { data } = await api.delete(`/cart/${itemId}`);
-                setCart(data.cart.items);
-            } catch (error) {
-                throw error;
-            }
+            const { data } = await api.delete(`/cart/${itemId}`);
+            setCart(normalizeCartItems(data?.cart?.items));
         } else {
-            setCart(cart.filter(item => item.product._id !== itemId));
+            setCart(cart.filter((item) => item.product._id !== itemId));
         }
     };
 
     const clearCart = async () => {
+        setCart([]);
+        localStorage.removeItem('terra_cart');
         if (isAuthenticated) {
             try {
                 await api.delete('/cart');
-                setCart([]);
-            } catch (error) {
-                console.error('Error clearing cart:', error);
-            }
-        } else {
-            setCart([]);
-            localStorage.removeItem('terra_cart');
+            } catch {}
         }
     };
 
     const cartTotal = cart.reduce((total, item) => {
-        const price = item.product.salePrice || item.product.price;
-        return total + price * item.quantity;
+        if (!item?.product) return total;
+        const price =
+            item.product.salePrice && item.product.salePrice < item.product.price
+                ? item.product.salePrice
+                : item.product.price;
+        return total + Number(price || 0) * Number(item.quantity || 0);
     }, 0);
 
-    const cartCount = cart.reduce((count, item) => count + item.quantity, 0);
+    const cartCount = cart.reduce((count, item) => count + Number(item?.quantity || 0), 0);
 
-    // Helper function to retrieve the total price (used by components like CartDrawer)
     const getCartTotal = () => cartTotal;
 
     return (
@@ -128,6 +153,7 @@ export const CartProvider = ({ children }) => {
                 updateQuantity,
                 removeFromCart,
                 clearCart,
+                refreshCart: loadAndSyncCart,
                 cartTotal,
                 cartCount,
                 getCartTotal,

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const Counter = require('./Counter');
 
 const orderItemSchema = new mongoose.Schema({
     product: {
@@ -12,7 +13,7 @@ const orderItemSchema = new mongoose.Schema({
     },
     image: {
         type: String,
-        required: true,
+        default: '/images/logo.png',
     },
     price: {
         type: Number,
@@ -98,7 +99,7 @@ const orderSchema = new mongoose.Schema(
         paymentMethod: {
             type: String,
             required: true,
-            enum: ['razorpay', 'upi_manual', 'cod'],
+            enum: ['upi_manual', 'cod', 'razorpay'],
         },
         paymentStatus: {
             type: String,
@@ -147,17 +148,53 @@ const orderSchema = new mongoose.Schema(
         orderNotes: String,
         cancelReason: String,
         statusHistory: [statusHistorySchema],
+        customerEmailSent: {
+            type: Boolean,
+            default: false,
+        },
+        adminEmailSent: {
+            type: Boolean,
+            default: false,
+        },
+        emailLastError: {
+            type: String,
+            default: '',
+        },
     },
     {
         timestamps: true,
     }
 );
 
-// Generate unique order ID before validation
+// Generate atomic collision-free order ID before validation
 orderSchema.pre('validate', async function (next) {
     if (!this.orderId) {
-        const count = await mongoose.model('Order').countDocuments();
-        this.orderId = `TK-${String(count + 10001).padStart(5, '0')}`;
+        try {
+            let counter = await Counter.findById('orderId');
+            if (!counter) {
+                const count = await mongoose.model('Order').countDocuments();
+                const latest = await mongoose.model('Order')
+                    .findOne({ orderId: /^TK-\d+$/ })
+                    .sort({ createdAt: -1 })
+                    .select('orderId')
+                    .lean();
+                const latestNum = latest?.orderId ? parseInt(latest.orderId.replace('TK-', ''), 10) : 10000;
+                const baseSeq = Math.max(10000 + count, Number.isFinite(latestNum) ? latestNum : 10000);
+                counter = await Counter.findByIdAndUpdate(
+                    'orderId',
+                    { $setOnInsert: { seq: baseSeq } },
+                    { upsert: true, new: true }
+                );
+            }
+            const nextCounter = await Counter.findByIdAndUpdate(
+                'orderId',
+                { $inc: { seq: 1 } },
+                { new: true, upsert: true }
+            );
+            this.orderId = `TK-${String(nextCounter.seq).padStart(5, '0')}`;
+        } catch (err) {
+            this.orderId = `TK-${Date.now().toString().slice(-6)}`;
+        }
     }
     next();
 });

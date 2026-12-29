@@ -1,239 +1,402 @@
 const nodemailer = require('nodemailer');
 
-const sendEmail = async (options) => {
-    const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port: process.env.SMTP_PORT,
+let cachedTransporter = null;
+
+const escapeHtml = (value = '') =>
+    String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+const getSmtpConfig = () => {
+    const host = process.env.SMTP_HOST || 'smtp.gmail.com';
+    const port = Number(process.env.SMTP_PORT || 587);
+    const user = process.env.SMTP_USER || process.env.SMTP_EMAIL;
+    const pass = process.env.SMTP_PASS || process.env.SMTP_PASSWORD;
+    return {
+        host,
+        port: Number.isFinite(port) ? port : 587,
+        user,
+        pass,
+    };
+};
+
+const getTransporter = () => {
+    if (cachedTransporter) return cachedTransporter;
+
+    const { host, port, user, pass } = getSmtpConfig();
+    if (!user || !pass) {
+        return null;
+    }
+
+    cachedTransporter = nodemailer.createTransport({
+        host,
+        port,
+        secure: port === 465,
+        pool: true,
+        maxConnections: 3,
+        maxMessages: 50,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: {
-            user: process.env.SMTP_USER,
-            pass: process.env.SMTP_PASS,
+            user,
+            pass,
         },
     });
 
+    return cachedTransporter;
+};
+
+const sendViaResend = async ({ from, to, subject, html, replyTo }) => {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) return null;
+
+    const resendFrom = process.env.RESEND_FROM_EMAIL || from;
+    const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            from: resendFrom,
+            to: Array.isArray(to) ? to : [to],
+            subject,
+            html,
+            ...(replyTo ? { reply_to: replyTo } : {}),
+        }),
+        signal: AbortSignal.timeout(10000),
+    });
+
+    if (!response.ok) {
+        const body = await response.text().catch(() => '');
+        throw new Error(`Resend API error (${response.status}): ${body}`);
+    }
+
+    return response.json();
+};
+
+const sendEmail = async (options) => {
+    const { user } = getSmtpConfig();
+    const storeName = process.env.FROM_NAME || process.env.STORE_NAME || 'TerraKnots';
+    const fromEmail = process.env.FROM_EMAIL || user || 'terraknots.in@gmail.com';
+    const from = `${storeName} <${fromEmail}>`;
+
+    if (!options?.email) {
+        throw new Error('Recipient email address is required');
+    }
+
+    // Prefer HTTPS Resend API when configured (never blocked by cloud SMTP firewalls)
+    if (process.env.RESEND_API_KEY) {
+        try {
+            return await sendViaResend({
+                from,
+                to: options.email,
+                subject: options.subject,
+                html: options.html,
+                replyTo: options.replyTo,
+            });
+        } catch (resendError) {
+            console.error('Resend delivery failed, falling back to SMTP:', resendError.message);
+        }
+    }
+
+    const transporter = getTransporter();
+    if (!transporter) {
+        throw new Error('Email service is not configured (missing SMTP credentials or RESEND_API_KEY)');
+    }
+
     const message = {
-        from: `${process.env.STORE_NAME || 'TerraKnots'} <${process.env.SMTP_USER}>`,
+        from,
         to: options.email,
         subject: options.subject,
         html: options.html,
+        ...(options.replyTo ? { replyTo: options.replyTo } : {}),
     };
 
-    await transporter.sendMail(message);
+    let lastError;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+            return await transporter.sendMail(message);
+        } catch (err) {
+            lastError = err;
+            // Reset pooled transporter if connection dropped
+            cachedTransporter = null;
+            if (attempt < 2) {
+                await new Promise((resolve) => setTimeout(resolve, 600));
+            }
+        }
+    }
+
+    throw lastError;
 };
 
-// Email templates
-const getOrderConfirmationEmail = (order) => {
-    return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        body { font-family: 'Arial', sans-serif; line-height: 1.6; color: #2C2C2C; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #C4A882; color: white; padding: 20px; text-align: center; border-radius: 10px 10px 0 0; }
-        .content { background: #F5F0EB; padding: 30px; }
-        .footer { background: #8B7355; color: white; padding: 20px; text-align: center; border-radius: 0 0 10px 10px; }
-        .order-item { background: white; padding: 15px; margin: 10px 0; border-radius: 8px; }
-        .button { background: #C4A882; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block; margin: 10px 0; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>✨ Order Confirmed!</h1>
-          <p>Thank you for your order</p>
-        </div>
-        <div class="content">
-          <h2>Hi ${order.guestInfo?.name || order.shippingAddress.fullName},</h2>
-          <p>Your order has been received and is being processed with love! 💛</p>
-          
-          <div style="background: white; padding: 20px; border-radius: 8px; margin: 20px 0;">
-            <p><strong>Order ID:</strong> ${order.orderId}</p>
-            <p><strong>Order Date:</strong> ${new Date(order.createdAt).toLocaleDateString('en-IN')}</p>
-            <p><strong>Total Amount:</strong> ₹${order.totalAmount}</p>
-          </div>
-          
-          <h3>Order Items:</h3>
-          ${order.items.map(item => `
-            <div class="order-item">
-              <p><strong>${item.name}</strong></p>
-              <p>Quantity: ${item.quantity} × ₹${item.price} = ₹${item.quantity * item.price}</p>
-            </div>
-          `).join('')}
-          
-          <h3>Shipping Address:</h3>
-          <div style="background: white; padding: 15px; border-radius: 8px;">
-            <p>${order.shippingAddress.fullName}</p>
-            <p>${order.shippingAddress.addressLine1}, ${order.shippingAddress.addressLine2 || ''}</p>
-            <p>${order.shippingAddress.city}, ${order.shippingAddress.state} - ${order.shippingAddress.pincode}</p>
-            <p>Phone: ${order.shippingAddress.phone}</p>
-          </div>
-          
-          <p style="margin-top: 20px;">Expected delivery: 5-7 business days</p>
-          <p>We'll send you a tracking number once your order ships!</p>
-          
-          <center>
-            <a href="${process.env.FRONTEND_URL}/account/orders/${order._id}" class="button">Track Your Order</a>
-          </center>
-        </div>
-        <div class="footer">
-          <p>Handmade with heart, knot by knot 💛</p>
-          <p>© ${new Date().getFullYear()} TerraKnots. All rights reserved.</p>
-          <p><a href="https://instagram.com/terra_knots" style="color: white;">@terra_knots</a></p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
+const getAdminNotificationEmail = (settings) => {
+    const envAdmin = (process.env.ADMIN_EMAIL || '').trim();
+    if (envAdmin) return envAdmin;
+
+    const settingsEmail = (settings?.contactEmail || '').trim();
+    if (settingsEmail && settingsEmail.toLowerCase() !== 'hello@terraknots.com') {
+        return settingsEmail;
+    }
+
+    return 'terraknotshere@gmail.com';
 };
 
-const getAdminOrderNotificationEmail = (order) => {
-    return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        body { font-family: 'Arial', sans-serif; line-height: 1.6; color: #2C2C2C; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #8B7355; color: white; padding: 20px; text-align: center; border-radius: 10px 10px 0 0; }
-        .content { background: #F5F0EB; padding: 30px; }
-        .order-item { background: white; padding: 15px; margin: 10px 0; border-radius: 8px; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>🚨 New Order Received!</h1>
-          <p>Order ID: ${order.orderId}</p>
-        </div>
-        <div class="content">
-          <h2>Hello Admin,</h2>
-          <p>A new order was just placed by <strong>${order.guestInfo?.name || order.shippingAddress.fullName}</strong>.</p>
-          <p>Please prepare to make and pack this order!</p>
-          
-          <div style="background: white; padding: 20px; border-radius: 8px; margin: 20px 0;">
-            <p><strong>Customer Email:</strong> ${order.guestInfo?.email || 'Registered User'}</p>
-            <p><strong>Total Amount:</strong> ₹${order.totalAmount}</p>
-            <p><strong>Payment Method:</strong> ${order.paymentMethod.toUpperCase()}</p>
-          </div>
-          
-          <h3>Items Ordered:</h3>
-          ${order.items.map(item => `
-            <div class="order-item">
-              <p><strong>${item.name}</strong></p>
-              <p>Quantity: ${item.quantity} × ₹${item.price} = ₹${item.quantity * item.price}</p>
-            </div>
-          `).join('')}
-          
-          <h3>Shipping Details:</h3>
-          <div style="background: white; padding: 15px; border-radius: 8px;">
-            <p>${order.shippingAddress.fullName}</p>
-            <p>${order.shippingAddress.addressLine1}, ${order.shippingAddress.addressLine2 || ''}</p>
-            <p>${order.shippingAddress.city}, ${order.shippingAddress.state} - ${order.shippingAddress.pincode}</p>
-            <p>Phone: ${order.shippingAddress.phone}</p>
-          </div>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
+const formatInr = (amount) => `₹${Number(amount || 0).toLocaleString('en-IN')}`;
+
+const getFrontendBaseUrl = () => {
+    const raw = process.env.FRONTEND_URL || 'http://localhost:3000';
+    return raw.split(',')[0].trim().replace(/\/+$/, '');
 };
 
-const getPasswordResetEmail = (resetUrl, name) => {
-    return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        body { font-family: 'Arial', sans-serif; line-height: 1.6; color: #2C2C2C; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #C4A882; color: white; padding: 20px; text-align: center; border-radius: 10px 10px 0 0; }
-        .content { background: #F5F0EB; padding: 30px; }
-        .footer { background: #8B7355; color: white; padding: 20px; text-align: center; border-radius: 0 0 10px 10px; }
-        .button { background: #C4A882; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block; margin: 10px 0; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>🔐 Password Reset Request</h1>
-        </div>
-        <div class="content">
-          <h2>Hi ${name},</h2>
-          <p>You requested to reset your password. Click the button below to create a new password:</p>
-          
-          <center>
-            <a href="${resetUrl}" class="button">Reset Password</a>
-          </center>
-          
-          <p style="margin-top: 20px;">This link will expire in 10 minutes.</p>
-          <p>If you didn't request this, please ignore this email.</p>
-          
-          <p style="font-size: 12px; color: #6B6B6B; margin-top: 20px;">
-            Or copy and paste this URL into your browser:<br>
-            ${resetUrl}
-          </p>
-        </div>
-        <div class="footer">
-          <p>© ${new Date().getFullYear()} TerraKnots. All rights reserved.</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
+const paymentMethodLabel = (method) => {
+    if (method === 'upi_manual') return 'UPI Transfer (Manual Verification)';
+    if (method === 'cod') return 'Cash on Delivery (COD)';
+    return String(method || '').toUpperCase();
 };
+
+const emailShell = ({ eyebrow, title, subtitle, bodyHtml, footerNote }) => `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+</head>
+<body style="margin:0;padding:24px 12px;background:#F5F5F7;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1D1D1F;line-height:1.55;">
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;margin:0 auto;background:#FFFFFF;border-radius:16px;border:1px solid #E5E5EA;overflow:hidden;">
+    <tr>
+      <td style="padding:32px 32px 24px;border-bottom:1px solid #F0F0F2;">
+        <p style="margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#8B7355;">${escapeHtml(eyebrow)}</p>
+        <h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-0.02em;color:#1D1D1F;">${escapeHtml(title)}</h1>
+        ${subtitle ? `<p style="margin:8px 0 0;font-size:14px;color:#6E6E73;">${escapeHtml(subtitle)}</p>` : ''}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:28px 32px;">
+        ${bodyHtml}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:20px 32px;background:#FAF9F6;border-top:1px solid #F0F0F2;font-size:12px;color:#86868B;text-align:center;">
+        <p style="margin:0;">${escapeHtml(footerNote || 'TerraKnots — Handcrafted with care')}</p>
+        <p style="margin:4px 0 0;">© ${new Date().getFullYear()} TerraKnots. All rights reserved.</p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+`;
+
+const renderItemsRows = (items = []) =>
+    items
+        .map(
+            (item) => `
+      <tr>
+        <td style="padding:12px 0;border-bottom:1px solid #F0F0F2;font-size:14px;color:#1D1D1F;">
+          <strong>${escapeHtml(item.name)}</strong><br/>
+          <span style="font-size:12px;color:#6E6E73;">Qty ${item.quantity} × ${formatInr(item.price)}</span>
+        </td>
+        <td style="padding:12px 0;border-bottom:1px solid #F0F0F2;font-size:14px;font-weight:600;color:#1D1D1F;text-align:right;white-space:nowrap;">
+          ${formatInr(item.quantity * item.price)}
+        </td>
+      </tr>`
+        )
+        .join('');
+
+const renderTotalsTable = (order) => `
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;font-size:13px;color:#6E6E73;">
+    <tr>
+      <td style="padding:4px 0;">Subtotal</td>
+      <td style="padding:4px 0;text-align:right;color:#1D1D1F;">${formatInr(order.subtotal)}</td>
+    </tr>
+    <tr>
+      <td style="padding:4px 0;">Shipping</td>
+      <td style="padding:4px 0;text-align:right;color:#1D1D1F;">${order.shippingCharge === 0 ? 'Free' : formatInr(order.shippingCharge)}</td>
+    </tr>
+    ${
+        order.codCharge > 0
+            ? `<tr><td style="padding:4px 0;">COD Fee</td><td style="padding:4px 0;text-align:right;color:#1D1D1F;">${formatInr(order.codCharge)}</td></tr>`
+            : ''
+    }
+    ${
+        order.discount > 0
+            ? `<tr><td style="padding:4px 0;color:#2E7D32;">Discount${order.couponCode ? ` (${escapeHtml(order.couponCode)})` : ''}</td><td style="padding:4px 0;text-align:right;color:#2E7D32;">-${formatInr(order.discount)}</td></tr>`
+            : ''
+    }
+    <tr>
+      <td style="padding:12px 0 0;border-top:1px solid #E5E5EA;font-size:15px;font-weight:600;color:#1D1D1F;">Total</td>
+      <td style="padding:12px 0 0;border-top:1px solid #E5E5EA;font-size:16px;font-weight:600;color:#1D1D1F;text-align:right;">${formatInr(order.totalAmount)}</td>
+    </tr>
+  </table>
+`;
+
+const getOrderConfirmationEmail = (order, customer = {}) => {
+    const frontendUrl = getFrontendBaseUrl();
+    const customerName = customer.name || order.shippingAddress?.fullName || 'Customer';
+    const addr = order.shippingAddress || {};
+
+    return emailShell({
+        eyebrow: 'Order Confirmation',
+        title: `Thank you, ${customerName}`,
+        subtitle: `Order ${order.orderId} has been received.`,
+        bodyHtml: `
+      <div style="background:#FAF9F6;border:1px solid #EFECE6;border-radius:12px;padding:16px 20px;margin-bottom:24px;font-size:13px;">
+        <p style="margin:0 0 6px;"><strong>Order ID:</strong> ${escapeHtml(order.orderId)}</p>
+        <p style="margin:0 0 6px;"><strong>Date:</strong> ${new Date(order.createdAt || Date.now()).toLocaleDateString('en-IN')}</p>
+        <p style="margin:0 0 6px;"><strong>Payment:</strong> ${escapeHtml(paymentMethodLabel(order.paymentMethod))}</p>
+        ${
+            order.manualPaymentTransactionId
+                ? `<p style="margin:0;"><strong>UPI Reference:</strong> ${escapeHtml(order.manualPaymentTransactionId)}</p>`
+                : ''
+        }
+      </div>
+
+      <h2 style="margin:0 0 8px;font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#6E6E73;">Items</h2>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        ${renderItemsRows(order.items)}
+      </table>
+      ${renderTotalsTable(order)}
+
+      <div style="margin-top:24px;padding-top:20px;border-top:1px solid #F0F0F2;">
+        <h2 style="margin:0 0 8px;font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#6E6E73;">Shipping Address</h2>
+        <p style="margin:0;font-size:14px;color:#1D1D1F;">
+          ${escapeHtml(addr.fullName)}<br/>
+          ${escapeHtml(addr.addressLine1)}${addr.addressLine2 ? `, ${escapeHtml(addr.addressLine2)}` : ''}<br/>
+          ${escapeHtml(addr.city)}, ${escapeHtml(addr.state)} — ${escapeHtml(addr.pincode)}<br/>
+          Phone: ${escapeHtml(addr.phone)}
+        </p>
+      </div>
+
+      <div style="margin-top:28px;text-align:center;">
+        <a href="${frontendUrl}/account/orders/${order._id}" style="display:inline-block;background:#1D1D1F;color:#FFFFFF;text-decoration:none;padding:12px 24px;border-radius:999px;font-size:14px;font-weight:500;">View Order Details</a>
+      </div>
+    `,
+    });
+};
+
+const getAdminOrderNotificationEmail = (order, customer = {}) => {
+    const frontendUrl = getFrontendBaseUrl();
+    const customerName = customer.name || order.guestInfo?.name || order.shippingAddress?.fullName || 'Customer';
+    const customerEmail = customer.email || order.guestInfo?.email || 'Not provided';
+    const addr = order.shippingAddress || {};
+
+    return emailShell({
+        eyebrow: 'New Order Alert',
+        title: `New Order ${order.orderId}`,
+        subtitle: `${formatInr(order.totalAmount)} · ${paymentMethodLabel(order.paymentMethod)}`,
+        bodyHtml: `
+      <div style="background:#FAF9F6;border:1px solid #EFECE6;border-radius:12px;padding:16px 20px;margin-bottom:24px;font-size:13px;">
+        <p style="margin:0 0 6px;"><strong>Customer:</strong> ${escapeHtml(customerName)}</p>
+        <p style="margin:0 0 6px;"><strong>Account Email:</strong> ${escapeHtml(customerEmail)}</p>
+        <p style="margin:0 0 6px;"><strong>Phone:</strong> ${escapeHtml(addr.phone)}</p>
+        <p style="margin:0 0 6px;"><strong>Payment Method:</strong> ${escapeHtml(paymentMethodLabel(order.paymentMethod))}</p>
+        ${
+            order.manualPaymentTransactionId
+                ? `<p style="margin:0;color:#8B7355;"><strong>UPI Transaction ID:</strong> ${escapeHtml(order.manualPaymentTransactionId)}</p>`
+                : ''
+        }
+      </div>
+
+      <h2 style="margin:0 0 8px;font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#6E6E73;">Order Items</h2>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        ${renderItemsRows(order.items)}
+      </table>
+      ${renderTotalsTable(order)}
+
+      <div style="margin-top:24px;padding-top:20px;border-top:1px solid #F0F0F2;">
+        <h2 style="margin:0 0 8px;font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#6E6E73;">Delivery Address</h2>
+        <p style="margin:0;font-size:14px;color:#1D1D1F;">
+          ${escapeHtml(addr.fullName)}<br/>
+          ${escapeHtml(addr.addressLine1)}${addr.addressLine2 ? `, ${escapeHtml(addr.addressLine2)}` : ''}<br/>
+          ${escapeHtml(addr.city)}, ${escapeHtml(addr.state)} — ${escapeHtml(addr.pincode)}<br/>
+          Phone: ${escapeHtml(addr.phone)}
+        </p>
+        ${
+            order.orderNotes
+                ? `<p style="margin:12px 0 0;font-size:13px;color:#6E6E73;"><strong>Customer Note:</strong> ${escapeHtml(order.orderNotes)}</p>`
+                : ''
+        }
+      </div>
+
+      <div style="margin-top:28px;text-align:center;">
+        <a href="${frontendUrl}/admin/orders/${order._id}" style="display:inline-block;background:#1D1D1F;color:#FFFFFF;text-decoration:none;padding:12px 24px;border-radius:999px;font-size:14px;font-weight:500;">Open Order in Admin</a>
+      </div>
+    `,
+        footerNote: 'TerraKnots Store Notification',
+    });
+};
+
+const getOrderStatusUpdateEmail = (order, customer = {}) => {
+    const frontendUrl = getFrontendBaseUrl();
+    const customerName = customer.name || order.shippingAddress?.fullName || 'Customer';
+    const trackingBlock = order.trackingId
+        ? `<div style="background:#FAF9F6;border:1px solid #EFECE6;border-radius:12px;padding:16px 20px;margin:20px 0;font-size:13px;">
+             <p style="margin:0 0 6px;"><strong>Courier:</strong> ${escapeHtml(order.courierName || 'Courier Partner')}</p>
+             <p style="margin:0;"><strong>Tracking ID:</strong> ${escapeHtml(order.trackingId)}</p>
+           </div>`
+        : '';
+
+    return emailShell({
+        eyebrow: 'Order Update',
+        title: `Order ${order.orderId} is ${order.orderStatus}`,
+        subtitle: `Hi ${customerName}, here is an update on your TerraKnots order.`,
+        bodyHtml: `
+      <p style="margin:0 0 16px;font-size:14px;color:#1D1D1F;">
+        Your order status has been updated to <strong style="text-transform:capitalize;">${escapeHtml(order.orderStatus)}</strong>.
+      </p>
+      ${trackingBlock}
+      <div style="margin-top:24px;text-align:center;">
+        <a href="${frontendUrl}/account/orders/${order._id}" style="display:inline-block;background:#1D1D1F;color:#FFFFFF;text-decoration:none;padding:12px 24px;border-radius:999px;font-size:14px;font-weight:500;">Track Order</a>
+      </div>
+    `,
+    });
+};
+
+const getPasswordResetEmail = (resetUrl, name) =>
+    emailShell({
+        eyebrow: 'Account Security',
+        title: 'Reset your password',
+        subtitle: `Hi ${name}, use the button below to choose a new password.`,
+        bodyHtml: `
+      <p style="margin:0 0 24px;font-size:14px;color:#1D1D1F;">
+        This link expires in 10 minutes. If you didn't request a password reset, you can safely ignore this email.
+      </p>
+      <div style="text-align:center;margin-bottom:24px;">
+        <a href="${escapeHtml(resetUrl)}" style="display:inline-block;background:#1D1D1F;color:#FFFFFF;text-decoration:none;padding:12px 24px;border-radius:999px;font-size:14px;font-weight:500;">Reset Password</a>
+      </div>
+      <p style="margin:0;font-size:12px;color:#6E6E73;word-break:break-all;">
+        Or copy this URL: ${escapeHtml(resetUrl)}
+      </p>
+    `,
+    });
 
 const getWelcomeEmail = (name) => {
-    return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        body { font-family: 'Arial', sans-serif; line-height: 1.6; color: #2C2C2C; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #C4A882; color: white; padding: 20px; text-align: center; border-radius: 10px 10px 0 0; }
-        .content { background: #F5F0EB; padding: 30px; }
-        .footer { background: #8B7355; color: white; padding: 20px; text-align: center; border-radius: 0 0 10px 10px; }
-        .button { background: #C4A882; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block; margin: 10px 0; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>✨ Welcome to TerraKnots!</h1>
-        </div>
-        <div class="content">
-          <h2>Hi ${name},</h2>
-          <p>Thank you for joining the TerraKnots family! 💛</p>
-          <p>Every product you see is handmade with love, patience, and attention to detail. We believe in slow-made, unique crafts that bring warmth to your life.</p>
-          
-          <p>Explore our collection of:</p>
-          <ul>
-            <li>🧶 Crochet keychains and pouches</li>
-            <li>🦋 Resin art pieces and accessories</li>
-            <li>🎨 Clay jewelry</li>
-            <li>🏡 Home decor items</li>
-          </ul>
-          
-          <center>
-            <a href="${process.env.FRONTEND_URL}/shop" class="button">Start Shopping</a>
-          </center>
-          
-          <p style="margin-top: 20px;">Follow us on Instagram <a href="https://instagram.com/terra_knots" style="color: #C4A882;">@terra_knots</a> for behind-the-scenes and new releases!</p>
-        </div>
-        <div class="footer">
-          <p>Handmade with heart, knot by knot 💛</p>
-          <p>© ${new Date().getFullYear()} TerraKnots. All rights reserved.</p>
-        </div>
+    const frontendUrl = getFrontendBaseUrl();
+    return emailShell({
+        eyebrow: 'Welcome to TerraKnots',
+        title: `Welcome, ${name}`,
+        subtitle: 'Your account is ready.',
+        bodyHtml: `
+      <p style="margin:0 0 20px;font-size:14px;color:#1D1D1F;">
+        Thank you for creating an account with TerraKnots. Explore our small-batch handmade crochet, resin, and clay pieces — you can now sign in anytime to place orders and track deliveries.
+      </p>
+      <div style="text-align:center;">
+        <a href="${frontendUrl}/shop" style="display:inline-block;background:#1D1D1F;color:#FFFFFF;text-decoration:none;padding:12px 24px;border-radius:999px;font-size:14px;font-weight:500;">Browse Collection</a>
       </div>
-    </body>
-    </html>
-  `;
+    `,
+    });
 };
 
 module.exports = {
     sendEmail,
+    getAdminNotificationEmail,
     getOrderConfirmationEmail,
     getAdminOrderNotificationEmail,
+    getOrderStatusUpdateEmail,
     getPasswordResetEmail,
     getWelcomeEmail,
 };

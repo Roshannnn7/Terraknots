@@ -37,9 +37,26 @@ app.use(helmet({
     crossOriginResourcePolicy: false,
 }));
 
-// Enable CORS
+// Enable CORS (supports comma-separated FRONTEND_URL plus Vercel preview URLs and localhost)
+const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:3000')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
 app.use(cors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+    origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        const normalized = origin.replace(/\/+$/, '');
+        if (
+            allowedOrigins.includes(normalized) ||
+            normalized === 'http://localhost:3000' ||
+            normalized === 'http://127.0.0.1:3000' ||
+            /^https:\/\/[a-z0-9-]+(-[a-z0-9-]+)*\.vercel\.app$/i.test(normalized)
+        ) {
+            return callback(null, true);
+        }
+        return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
 }));
 
@@ -52,10 +69,16 @@ app.use('/api/auth', limiter);
 
 // HEALTH CHECK ENDPOINTS — KEEP THESE FIRST
 app.get('/api/health', (req, res) => {
-  res.json({ 
-    status: 'ok', 
+  const emailConfigured = Boolean(
+    process.env.RESEND_API_KEY ||
+      ((process.env.SMTP_USER || process.env.SMTP_EMAIL) &&
+        (process.env.SMTP_PASS || process.env.SMTP_PASSWORD))
+  );
+  res.json({
+    status: 'ok',
     uptime: process.uptime(),
-    timestamp: new Date().toISOString()
+    emailConfigured,
+    timestamp: new Date().toISOString(),
   });
 });
 

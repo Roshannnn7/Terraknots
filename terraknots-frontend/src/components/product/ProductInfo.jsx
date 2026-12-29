@@ -1,15 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Minus, Heart, ShoppingBag, Truck, ShieldCheck, RotateCcw, Share2, Star } from 'lucide-react';
+import { Plus, Minus, Heart, ShoppingBag, Truck, ShieldCheck, RotateCcw, Share2, Star, Check } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { formatPrice, calculateDiscount, getEffectivePrice } from '@/lib/utils';
+import { formatPrice, calculateDiscount, getEffectivePrice, copyToClipboard } from '@/lib/utils';
 import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 
 export default function ProductInfo({ product }) {
     const [quantity, setQuantity] = useState(1);
+    const [adding, setAdding] = useState(false);
+    const [added, setAdded] = useState(false);
     const { addToCart } = useCart();
     const { toggleWishlist, isWishlisted } = useWishlist();
 
@@ -19,217 +20,184 @@ export default function ProductInfo({ product }) {
     const isOutOfStock = product.stock <= 0;
     const isLowStock = product.stock > 0 && product.stock <= 5;
 
-    const handleAddToCart = () => {
-        if (isOutOfStock) return;
-        addToCart(product, quantity);
-        toast.success(
-            <div className="flex flex-col gap-1">
-                <span className="font-bold text-sm">Added to your bag! 🧶</span>
-                <span className="text-xs">{product.name} (x{quantity})</span>
-            </div>,
-            { icon: false }
-        );
+    const handleAddToCart = async () => {
+        if (isOutOfStock || adding) return;
+        setAdding(true);
+        try {
+            await addToCart(product, quantity);
+            setAdded(true);
+            toast.success(`${product.name} added to bag`);
+            setTimeout(() => setAdded(false), 1800);
+        } catch (error) {
+            toast.error(error?.response?.data?.message || error.message || 'Could not add item to bag');
+        } finally {
+            setAdding(false);
+        }
     };
 
     const handleShare = async () => {
         try {
             await navigator.share({
                 title: `${product.name} | TerraKnots`,
-                text: 'Check out this handmade piece from TerraKnots!',
                 url: window.location.href,
             });
         } catch {
-            navigator.clipboard.writeText(window.location.href);
-            toast.success('Link copied to clipboard!');
+            await copyToClipboard(window.location.href);
+            toast.success('Link copied');
         }
     };
 
     return (
-        <div className="space-y-8 flex flex-col h-full justify-center">
-            {/* Header / Badges */}
-            <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-3">
-                    <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest bg-primary/10 text-primary border border-primary/20">
-                        {product.category}
-                    </span>
-                    {product.isBestseller && (
-                        <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest bg-amber-100 text-amber-700 border border-amber-200">
-                            Bestseller 🔥
-                        </span>
-                    )}
-                    {discount > 0 && (
-                        <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest bg-red-100 text-red-700 border border-red-200">
-                            Save {discount}%
-                        </span>
-                    )}
+        <div className="space-y-6">
+            <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="badge-primary">{product.category}</span>
+                    {product.isBestseller && <span className="badge-bestseller">Bestseller</span>}
+                    {discount > 0 && <span className="badge-sale">Save {discount}%</span>}
                 </div>
 
-                <h1 className="text-4xl md:text-5xl font-heading font-bold text-dark leading-[1.1] tracking-tight">
+                <h1 className="text-3xl md:text-4xl font-semibold text-dark tracking-tight leading-tight">
                     {product.name}
                 </h1>
 
-                {/* Reviews Summary */}
-                <div className="flex items-center gap-4 text-sm">
-                    <div className="flex items-center gap-1.5">
-                        <div className="flex">
-                            {[1, 2, 3, 4, 5].map((s) => (
-                                <Star
-                                    key={s}
-                                    size={16}
-                                    className={s <= Math.round(product.averageRating || 5) ? 'fill-amber-400 text-amber-400' : 'text-gray-200 fill-gray-200'}
-                                />
-                            ))}
-                        </div>
-                        <span className="font-bold text-dark">{product.averageRating || '5.0'}</span>
-                        <span className="text-light underline decoration-gray-300 underline-offset-4 cursor-pointer hover:text-dark">
-                            ({product.reviewCount || 0} reviews)
-                        </span>
-                    </div>
-
-                    <div className="w-1 h-1 rounded-full bg-gray-300" />
-
-                    <button onClick={handleShare} className="flex items-center gap-1.5 text-light hover:text-dark transition-colors">
-                        <Share2 size={14} />
+                <div className="flex items-center gap-3 text-xs text-light">
+                    {product.reviewCount > 0 && (
+                        <>
+                            <div className="flex items-center gap-1 text-dark font-medium">
+                                <Star size={13} className="fill-dark text-dark" />
+                                <span>{product.averageRating}</span>
+                                <span className="text-light">({product.reviewCount})</span>
+                            </div>
+                            <span>·</span>
+                        </>
+                    )}
+                    <button
+                        onClick={handleShare}
+                        className="inline-flex items-center gap-1 text-light hover:text-dark transition-colors"
+                    >
+                        <Share2 size={13} />
                         Share
                     </button>
                 </div>
             </div>
 
-            {/* Price section */}
-            <div className="pt-4 border-t border-gray-100">
-                <div className="flex items-end gap-3">
-                    <span className="text-4xl font-bold text-dark">
+            {/* Price */}
+            <div className="pt-4 border-t border-black/[0.06]">
+                <div className="flex items-baseline gap-2.5">
+                    <span className="text-3xl font-semibold text-dark">
                         {formatPrice(effectivePrice)}
                     </span>
                     {product.salePrice && product.salePrice < product.price && (
-                        <span className="text-xl text-light/70 line-through mb-1">
+                        <span className="text-base text-light line-through">
                             {formatPrice(product.price)}
                         </span>
                     )}
                 </div>
-                <p className="text-xs text-light mt-2 uppercase tracking-wide">
-                    Inclusive of all taxes
-                </p>
+                <p className="text-xs text-light mt-1">Inclusive of all taxes</p>
             </div>
 
-            {/* Short Description */}
-            <p className="text-light leading-relaxed text-lg">
+            <p className="text-sm md:text-base text-light leading-relaxed">
                 {product.shortDescription || product.description}
             </p>
 
-            {/* Stock status */}
+            {/* Stock */}
             <div>
                 {!isOutOfStock ? (
-                    <div className="flex items-center gap-2">
-                        <span className="relative flex h-3 w-3">
-                            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isLowStock ? 'bg-orange-400' : 'bg-green-400'}`}></span>
-                            <span className={`relative inline-flex rounded-full h-3 w-3 ${isLowStock ? 'bg-orange-500' : 'bg-green-500'}`}></span>
-                        </span>
-                        <span className={`text-sm font-semibold ${isLowStock ? 'text-orange-600' : 'text-green-600'}`}>
-                            {isLowStock ? `Only ${product.stock} pieces left! Hurry!` : 'In Stock & Ready to ship'}
-                        </span>
-                    </div>
+                    <p className={`text-xs font-medium ${isLowStock ? 'text-terracotta' : 'text-success'}`}>
+                        {isLowStock ? `Only ${product.stock} left in stock` : 'In stock · Ready to dispatch'}
+                    </p>
                 ) : (
-                    <div className="flex items-center gap-2">
-                        <span className="relative flex h-3 w-3">
-                            <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
-                        </span>
-                        <span className="text-sm font-semibold text-red-600">
-                            Out of Stock
-                        </span>
-                    </div>
+                    <p className="text-xs font-medium text-error">Currently out of stock</p>
                 )}
             </div>
 
             {/* Actions */}
-            <div className="space-y-4 pt-4">
-                <div className="flex items-stretch gap-4 h-14">
-                    {/* Quantity Selector */}
-                    <div className="flex items-center bg-background rounded-2xl border border-gray-100 px-2 h-full">
-                        <button
-                            onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                            disabled={isOutOfStock}
-                            className="w-10 h-10 flex items-center justify-center text-dark hover:text-primary transition-colors disabled:opacity-30 rounded-xl"
-                        >
-                            <Minus size={18} />
-                        </button>
-                        <span className="font-bold text-lg w-8 text-center">{quantity}</span>
-                        <button
-                            onClick={() => setQuantity(Math.min(product.stock || 1, quantity + 1))}
-                            disabled={isOutOfStock || quantity >= product.stock}
-                            className="w-10 h-10 flex items-center justify-center text-dark hover:text-primary transition-colors disabled:opacity-30 rounded-xl"
-                        >
-                            <Plus size={18} />
-                        </button>
-                    </div>
-
-                    {/* Add to Cart */}
+            <div className="flex items-stretch gap-3 pt-2">
+                <div className="flex items-center bg-white rounded-full border border-black/15 px-2 h-12">
                     <button
-                        onClick={handleAddToCart}
+                        type="button"
+                        onClick={() => setQuantity(Math.max(1, quantity - 1))}
                         disabled={isOutOfStock}
-                        className="flex-1 btn-primary text-lg h-full flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
+                        className="w-8 h-8 flex items-center justify-center text-dark hover:text-primary disabled:opacity-30"
+                        aria-label="Decrease quantity"
                     >
-                        <ShoppingBag size={20} className="group-hover:-translate-y-1 transition-transform" />
-                        <span className="group-hover:-translate-y-1 transition-transform">{isOutOfStock ? 'Sold Out' : 'Add to Bag'}</span>
-                        
-                        {/* Shimmer effect */}
-                        <div className="absolute top-0 -inset-full h-full w-1/2 z-5 block transform -skew-x-12 bg-gradient-to-r from-transparent to-white opacity-20 group-hover:animate-shimmer" />
+                        <Minus size={15} />
                     </button>
-
-                    {/* Wishlist */}
+                    <span className="font-medium text-sm w-7 text-center text-dark">{quantity}</span>
                     <button
-                        onClick={() => toggleWishlist(product)}
-                        className={`w-14 h-full rounded-2xl flex items-center justify-center border-2 transition-all ${
-                            isFavorite 
-                                ? 'bg-red-50 border-red-200 text-red-500 shadow-inner' 
-                                : 'bg-white border-gray-100 text-gray-400 hover:border-primary hover:text-primary shadow-sm'
-                        }`}
-                        aria-label="Toggle wishlist"
+                        type="button"
+                        onClick={() => setQuantity(Math.min(product.stock || 1, quantity + 1))}
+                        disabled={isOutOfStock || quantity >= product.stock}
+                        className="w-8 h-8 flex items-center justify-center text-dark hover:text-primary disabled:opacity-30"
+                        aria-label="Increase quantity"
                     >
-                        <motion.div animate={isFavorite ? { scale: [1, 1.2, 1] } : {}}>
-                            <Heart size={24} fill={isFavorite ? "currentColor" : "none"} />
-                        </motion.div>
+                        <Plus size={15} />
                     </button>
                 </div>
-                
-                {/* Handmade explicitly declared */}
-                <div className="flex items-center justify-center gap-2 py-3 bg-primary/5 rounded-2xl border border-primary/10">
-                    <span className="font-accent italic text-primary text-xl">✂️</span>
-                    <p className="text-sm font-semibold text-primary/80">Every piece is 100% handmade and unique.</p>
+
+                <button
+                    type="button"
+                    onClick={handleAddToCart}
+                    disabled={isOutOfStock || adding}
+                    className="flex-1 btn-primary h-12 text-sm flex items-center justify-center gap-2"
+                >
+                    {added ? (
+                        <>
+                            <Check size={16} />
+                            <span>Added to Bag</span>
+                        </>
+                    ) : (
+                        <>
+                            <ShoppingBag size={16} />
+                            <span>{isOutOfStock ? 'Sold Out' : adding ? 'Adding...' : 'Add to Bag'}</span>
+                        </>
+                    )}
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => toggleWishlist(product)}
+                    aria-label="Toggle wishlist"
+                    className={`w-12 h-12 rounded-full flex items-center justify-center border transition-colors ${
+                        isFavorite
+                            ? 'bg-red-50 border-red-200 text-red-500'
+                            : 'bg-white border-black/15 text-dark hover:border-black/35'
+                    }`}
+                >
+                    <Heart size={18} fill={isFavorite ? 'currentColor' : 'none'} />
+                </button>
+            </div>
+
+            {/* Specs */}
+            <div className="grid grid-cols-2 gap-3 pt-2">
+                <div className="bg-white p-4 rounded-xl border border-black/[0.06]">
+                    <p className="text-[11px] text-light uppercase tracking-wider mb-0.5">Materials</p>
+                    <p className="text-xs font-medium text-dark">
+                        {product.materials?.length ? product.materials.join(', ') : 'Handcrafted materials'}
+                    </p>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-black/[0.06]">
+                    <p className="text-[11px] text-light uppercase tracking-wider mb-0.5">Dimensions</p>
+                    <p className="text-xs font-medium text-dark">
+                        {product.dimensions || 'Standard size'}
+                    </p>
                 </div>
             </div>
 
-            {/* Info Grid */}
-            <div className="grid grid-cols-2 gap-4">
-                <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-                    <p className="text-xs text-light uppercase tracking-widest font-bold mb-1">Material</p>
-                    <p className="text-sm font-medium text-dark">{product.materials?.join(', ') || 'Premium Artisan Materials'}</p>
-                </div>
-                <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-                    <p className="text-xs text-light uppercase tracking-widest font-bold mb-1">Dimensions</p>
-                    <p className="text-sm font-medium text-dark">{product.dimensions || 'Standard Size'}</p>
-                </div>
-            </div>
-
-            {/* Promises */}
-            <div className="grid grid-cols-3 gap-3 border-t border-gray-100 pt-8">
+            {/* Trust */}
+            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-black/[0.06] text-center">
                 {[
                     { icon: Truck, title: 'Free Shipping', sub: 'Orders ₹499+' },
-                    { icon: ShieldCheck, title: 'Secure Pay', sub: '100% Safe' },
-                    { icon: RotateCcw, title: 'Easy Returns', sub: '7 Days Policy' }
-                ].map((item, i) => (
-                    <div key={i} className="flex flex-col items-center text-center gap-2 group">
-                        <div className="w-12 h-12 rounded-full bg-background flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-white transition-colors duration-300">
-                            <item.icon size={20} />
-                        </div>
-                        <div>
-                            <p className="text-xs font-bold text-dark">{item.title}</p>
-                            <p className="text-[10px] text-light uppercase">{item.sub}</p>
-                        </div>
+                    { icon: ShieldCheck, title: 'UPI & COD', sub: 'Reliable checkout' },
+                    { icon: RotateCcw, title: 'Support', sub: 'Damage replacement' },
+                ].map((item) => (
+                    <div key={item.title} className="space-y-1">
+                        <item.icon size={16} className="mx-auto text-dark" />
+                        <p className="text-xs font-medium text-dark">{item.title}</p>
+                        <p className="text-[11px] text-light">{item.sub}</p>
                     </div>
                 ))}
             </div>
-            
         </div>
     );
 }

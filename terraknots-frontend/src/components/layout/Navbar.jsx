@@ -1,21 +1,22 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { motion, AnimatePresence, useScroll, useMotionValueEvent } from 'framer-motion';
+import { AnimatePresence, motion, useScroll, useMotionValueEvent } from 'framer-motion';
 import { ShoppingBag, Heart, User, Search, Menu, X, LogOut, Package, Settings } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { useAuth } from '@/context/AuthContext';
 import CartDrawer from '@/components/cart/CartDrawer';
+import api from '@/lib/api';
 
 const navLinks = [
-    { label: 'Home', href: '/' },
     { label: 'Shop', href: '/shop' },
-    { label: 'About', href: '/about' },
     { label: 'Custom Orders', href: '/custom-orders' },
+    { label: 'Track Order', href: '/track-order' },
+    { label: 'About', href: '/about' },
     { label: 'Contact', href: '/contact' },
 ];
 
@@ -28,66 +29,57 @@ export default function Navbar() {
     const [mobileOpen, setMobileOpen] = useState(false);
     const [cartOpen, setCartOpen] = useState(false);
     const [userMenuOpen, setUserMenuOpen] = useState(false);
-    const [prevCartCount, setPrevCartCount] = useState(cartCount);
-    const [cartBounce, setCartBounce] = useState(false);
-
     const [announcementActive, setAnnouncementActive] = useState(true);
 
     useEffect(() => {
+        const dismissed = sessionStorage.getItem('announcementDismissed');
+        if (dismissed) setAnnouncementActive(false);
+
+        const onDismiss = () => setAnnouncementActive(false);
+        window.addEventListener('terraknots:announcement-dismissed', onDismiss);
+
         const fetchSettings = async () => {
             try {
                 const { data } = await api.get('/settings');
-                if (data.settings?.announcementActive === false) {
+                const settings = data?.settings;
+                const active = settings?.announcementBar?.active ?? settings?.announcementActive;
+                if (active === false) {
                     setAnnouncementActive(false);
                 }
             } catch {}
         };
         fetchSettings();
 
-        const dismissed = sessionStorage.getItem('announcementDismissed');
-        if (dismissed) setAnnouncementActive(false);
+        return () => window.removeEventListener('terraknots:announcement-dismissed', onDismiss);
     }, []);
 
     const { scrollY } = useScroll();
     useMotionValueEvent(scrollY, 'change', (latest) => {
-        setScrolled(latest > 20);
+        setScrolled(latest > 12);
     });
-
-    // Cart bounce on item add
-    useEffect(() => {
-        if (cartCount > prevCartCount) {
-            setCartBounce(true);
-            setTimeout(() => setCartBounce(false), 600);
-        }
-        setPrevCartCount(cartCount);
-    }, [cartCount]);
 
     const isActive = (href) => {
         if (href === '/') return pathname === '/';
-        return pathname.startsWith(href);
+        return pathname?.startsWith(href);
     };
 
     return (
         <>
-            <motion.header
-                className="fixed top-0 left-0 right-0 z-40 transition-all duration-300"
+            <header
+                className="fixed left-0 right-0 z-40 transition-all duration-200 border-b"
                 style={{
                     top: announcementActive ? '36px' : '0px',
-                    backgroundColor: scrolled ? 'rgba(251,249,247,0.95)' : 'transparent',
-                    backdropFilter: scrolled ? 'blur(10px)' : 'none',
-                    boxShadow: scrolled ? '0 2px 20px rgba(0,0,0,0.06)' : 'none',
+                    backgroundColor: scrolled ? 'rgba(255, 255, 255, 0.88)' : 'rgba(251, 251, 251, 0.82)',
+                    backdropFilter: 'saturate(180%) blur(20px)',
+                    WebkitBackdropFilter: 'saturate(180%) blur(20px)',
+                    borderColor: 'rgba(0, 0, 0, 0.06)',
                 }}
             >
                 <div className="container">
-                    <div className="flex items-center justify-between h-[72px]">
-
-                        {/* Logo */}
-                        <Link href="/" className="flex items-center gap-3 shrink-0">
-                            <motion.div
-                                whileHover={{ scale: 1.05, rotate: 3 }}
-                                transition={{ type: 'spring', stiffness: 400, damping: 17 }}
-                                className="relative w-10 h-10 rounded-xl overflow-hidden"
-                            >
+                    <div className="flex items-center justify-between h-14 md:h-16">
+                        {/* Brand */}
+                        <Link href="/" className="flex items-center gap-2.5 shrink-0">
+                            <div className="relative w-7 h-7 rounded-lg overflow-hidden">
                                 <Image
                                     src="/images/logo.png"
                                     alt="TerraKnots"
@@ -95,9 +87,9 @@ export default function Navbar() {
                                     className="object-contain"
                                     priority
                                 />
-                            </motion.div>
-                            <span className="font-heading font-bold text-xl text-dark hidden sm:block">
-                                Terra<span className="text-primary">Knots</span>
+                            </div>
+                            <span className="font-semibold text-[17px] tracking-tight text-dark">
+                                TerraKnots
                             </span>
                         </Link>
 
@@ -107,121 +99,122 @@ export default function Navbar() {
                                 <Link
                                     key={link.href}
                                     href={link.href}
-                                    className={`nav-link text-sm font-medium transition-colors ${
-                                        isActive(link.href) ? 'text-primary' : 'text-dark hover:text-primary'
+                                    className={`text-[13px] font-medium transition-colors ${
+                                        isActive(link.href)
+                                            ? 'text-dark'
+                                            : 'text-light hover:text-dark'
                                     }`}
                                 >
                                     {link.label}
-                                    {isActive(link.href) && (
-                                        <motion.div
-                                            layoutId="navUnderline"
-                                            className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full"
-                                        />
-                                    )}
                                 </Link>
                             ))}
                         </nav>
 
-                        {/* Right Icons */}
-                        <div className="flex items-center gap-1.5">
-                            {/* Search */}
-                            <motion.button
-                                whileHover={{ scale: 1.1 }}
-                                whileTap={{ scale: 0.9 }}
-                                className="hidden md:flex w-9 h-9 rounded-full items-center justify-center text-dark hover:bg-primary/10 transition-colors"
-                                title="Search"
+                        {/* Actions */}
+                        <div className="flex items-center gap-1">
+                            <Link
+                                href="/shop"
+                                className="hidden md:flex w-9 h-9 rounded-full items-center justify-center text-dark/75 hover:text-dark hover:bg-black/[0.04] transition-colors"
+                                title="Search shop"
+                                aria-label="Search shop"
                             >
-                                <Link href="/shop">
-                                    <Search size={19} />
-                                </Link>
-                            </motion.button>
+                                <Search size={18} strokeWidth={1.75} />
+                            </Link>
 
-                            {/* Wishlist */}
-                            <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-                                <Link
-                                    href="/wishlist"
-                                    className="hidden md:flex relative w-9 h-9 rounded-full items-center justify-center text-dark hover:bg-primary/10 transition-colors"
-                                    title="Wishlist"
-                                >
-                                    <Heart size={19} />
-                                    {wishlistCount > 0 && (
-                                        <motion.span
-                                            initial={{ scale: 0 }}
-                                            animate={{ scale: 1 }}
-                                            className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center"
-                                        >
-                                            {wishlistCount}
-                                        </motion.span>
-                                    )}
-                                </Link>
-                            </motion.div>
-
-                            {/* Cart */}
-                            <motion.button
-                                whileHover={{ scale: 1.1 }}
-                                whileTap={{ scale: 0.9 }}
-                                animate={cartBounce ? { y: [0, -6, 0], scale: [1, 1.15, 1] } : {}}
-                                transition={{ duration: 0.4, type: 'spring' }}
-                                onClick={() => setCartOpen(true)}
-                                className="relative w-9 h-9 rounded-full flex items-center justify-center text-dark hover:bg-primary/10 transition-colors"
-                                title="Cart"
+                            <Link
+                                href="/wishlist"
+                                className="hidden md:flex relative w-9 h-9 rounded-full items-center justify-center text-dark/75 hover:text-dark hover:bg-black/[0.04] transition-colors"
+                                title="Wishlist"
+                                aria-label="Wishlist"
                             >
-                                <ShoppingBag size={19} />
-                                {cartCount > 0 && (
-                                    <motion.span
-                                        initial={{ scale: 0 }}
-                                        animate={{ scale: 1 }}
-                                        className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-terracotta text-white text-[10px] font-bold rounded-full flex items-center justify-center"
-                                    >
-                                        {cartCount}
-                                    </motion.span>
+                                <Heart size={18} strokeWidth={1.75} />
+                                {wishlistCount > 0 && (
+                                    <span className="absolute top-1 right-1 w-4 h-4 bg-dark text-white text-[10px] font-medium rounded-full flex items-center justify-center">
+                                        {wishlistCount}
+                                    </span>
                                 )}
-                            </motion.button>
+                            </Link>
 
-                            {/* User */}
+                            <button
+                                onClick={() => setCartOpen(true)}
+                                className="relative w-9 h-9 rounded-full flex items-center justify-center text-dark/75 hover:text-dark hover:bg-black/[0.04] transition-colors"
+                                title="Bag"
+                                aria-label="Shopping bag"
+                            >
+                                <ShoppingBag size={18} strokeWidth={1.75} />
+                                {cartCount > 0 && (
+                                    <span className="absolute top-1 right-1 w-4 h-4 bg-dark text-white text-[10px] font-medium rounded-full flex items-center justify-center">
+                                        {cartCount > 9 ? '9+' : cartCount}
+                                    </span>
+                                )}
+                            </button>
+
+                            {/* User Menu */}
                             <div className="hidden md:block relative">
-                                <motion.button
-                                    whileHover={{ scale: 1.1 }}
-                                    whileTap={{ scale: 0.9 }}
+                                <button
                                     onClick={() => setUserMenuOpen(!userMenuOpen)}
-                                    className="flex w-9 h-9 rounded-full items-center justify-center text-dark hover:bg-primary/10 transition-colors"
+                                    className="flex items-center gap-1.5 h-9 px-2.5 rounded-full text-dark/75 hover:text-dark hover:bg-black/[0.04] transition-colors text-[13px] font-medium"
+                                    aria-label="Account menu"
                                 >
-                                    <User size={19} />
-                                </motion.button>
+                                    <User size={18} strokeWidth={1.75} />
+                                    {isAuthenticated && user?.name && (
+                                        <span className="max-w-[90px] truncate hidden xl:inline">
+                                            {user.name.split(' ')[0]}
+                                        </span>
+                                    )}
+                                </button>
 
                                 <AnimatePresence>
                                     {userMenuOpen && (
                                         <>
                                             <div className="fixed inset-0 z-10" onClick={() => setUserMenuOpen(false)} />
                                             <motion.div
-                                                initial={{ opacity: 0, y: 8, scale: 0.95 }}
+                                                initial={{ opacity: 0, y: 6, scale: 0.98 }}
                                                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                                                exit={{ opacity: 0, y: 8, scale: 0.95 }}
-                                                transition={{ duration: 0.2 }}
-                                                className="absolute right-0 top-full mt-2 w-52 bg-white rounded-2xl shadow-card-hover z-20 overflow-hidden border border-gray-100"
+                                                exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                                                transition={{ duration: 0.15 }}
+                                                className="absolute right-0 top-full mt-2 w-56 bg-white rounded-2xl shadow-card-hover z-20 overflow-hidden border border-black/[0.08]"
                                             >
                                                 {isAuthenticated ? (
                                                     <>
-                                                        <div className="px-4 py-3 border-b border-gray-100">
-                                                            <p className="text-xs font-bold text-dark">{user?.name}</p>
+                                                        <div className="px-4 py-3 border-b border-black/[0.06]">
+                                                            <p className="text-xs font-semibold text-dark truncate">{user?.name}</p>
                                                             <p className="text-xs text-light truncate">{user?.email}</p>
                                                         </div>
                                                         <div className="py-1">
-                                                            <Link href="/account" className="flex items-center gap-2 px-4 py-2.5 text-sm text-dark hover:bg-background transition-colors" onClick={() => setUserMenuOpen(false)}>
+                                                            <Link
+                                                                href="/account"
+                                                                className="flex items-center gap-2.5 px-4 py-2.5 text-[13px] text-dark hover:bg-off-white transition-colors"
+                                                                onClick={() => setUserMenuOpen(false)}
+                                                            >
                                                                 <User size={14} />
                                                                 My Account
                                                             </Link>
-                                                            <Link href="/account/orders" className="flex items-center gap-2 px-4 py-2.5 text-sm text-dark hover:bg-background transition-colors" onClick={() => setUserMenuOpen(false)}>
+                                                            <Link
+                                                                href="/account/orders"
+                                                                className="flex items-center gap-2.5 px-4 py-2.5 text-[13px] text-dark hover:bg-off-white transition-colors"
+                                                                onClick={() => setUserMenuOpen(false)}
+                                                            >
                                                                 <Package size={14} />
                                                                 My Orders
                                                             </Link>
                                                             {user?.role === 'admin' && (
-                                                                <Link href="/admin" className="flex items-center gap-2 px-4 py-2.5 text-sm text-primary font-semibold hover:bg-background transition-colors" onClick={() => setUserMenuOpen(false)}>
+                                                                <Link
+                                                                    href="/admin"
+                                                                    className="flex items-center gap-2.5 px-4 py-2.5 text-[13px] text-primary font-medium hover:bg-off-white transition-colors"
+                                                                    onClick={() => setUserMenuOpen(false)}
+                                                                >
                                                                     <Settings size={14} />
                                                                     Admin Panel
                                                                 </Link>
                                                             )}
-                                                            <button onClick={() => { logout(); setUserMenuOpen(false); }} className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-error hover:bg-error/5 transition-colors">
+                                                            <button
+                                                                onClick={() => {
+                                                                    logout();
+                                                                    setUserMenuOpen(false);
+                                                                }}
+                                                                className="w-full flex items-center gap-2.5 px-4 py-2.5 text-[13px] text-error hover:bg-red-50 transition-colors"
+                                                            >
                                                                 <LogOut size={14} />
                                                                 Sign Out
                                                             </button>
@@ -229,10 +222,18 @@ export default function Navbar() {
                                                     </>
                                                 ) : (
                                                     <div className="p-3 space-y-2">
-                                                        <Link href="/login" className="block btn-primary text-center text-sm py-2.5" onClick={() => setUserMenuOpen(false)}>
-                                                            Log In
+                                                        <Link
+                                                            href="/login"
+                                                            className="block btn-primary text-center text-[13px] py-2"
+                                                            onClick={() => setUserMenuOpen(false)}
+                                                        >
+                                                            Sign In
                                                         </Link>
-                                                        <Link href="/register" className="block btn-secondary text-center text-sm py-2.5" onClick={() => setUserMenuOpen(false)}>
+                                                        <Link
+                                                            href="/register"
+                                                            className="block btn-secondary text-center text-[13px] py-2"
+                                                            onClick={() => setUserMenuOpen(false)}
+                                                        >
                                                             Create Account
                                                         </Link>
                                                     </div>
@@ -243,20 +244,20 @@ export default function Navbar() {
                                 </AnimatePresence>
                             </div>
 
-                            {/* Mobile hamburger */}
-                            <motion.button
-                                whileTap={{ scale: 0.9 }}
+                            {/* Mobile menu button */}
+                            <button
                                 onClick={() => setMobileOpen(true)}
-                                className="lg:hidden w-9 h-9 rounded-full flex items-center justify-center text-dark hover:bg-primary/10 transition-colors ml-1"
+                                className="lg:hidden w-9 h-9 rounded-full flex items-center justify-center text-dark hover:bg-black/[0.04] transition-colors ml-1"
+                                aria-label="Open menu"
                             >
-                                <Menu size={20} />
-                            </motion.button>
+                                <Menu size={19} strokeWidth={1.75} />
+                            </button>
                         </div>
                     </div>
                 </div>
-            </motion.header>
+            </header>
 
-            {/* Mobile Menu */}
+            {/* Mobile Drawer */}
             <AnimatePresence>
                 {mobileOpen && (
                     <>
@@ -265,72 +266,77 @@ export default function Navbar() {
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             onClick={() => setMobileOpen(false)}
-                            className="fixed inset-0 z-50"
-                            style={{ backgroundColor: 'rgba(44,44,44,0.5)', backdropFilter: 'blur(4px)' }}
+                            className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm"
                         />
                         <motion.div
                             initial={{ x: '100%' }}
                             animate={{ x: 0 }}
                             exit={{ x: '100%' }}
-                            transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-                            className="fixed right-0 top-0 bottom-0 w-80 bg-white z-50 flex flex-col"
-                            style={{ boxShadow: '-4px 0 30px rgba(0,0,0,0.1)' }}
+                            transition={{ duration: 0.25, ease: [0.32, 0.72, 0, 1] }}
+                            className="fixed right-0 top-0 bottom-0 w-72 bg-white z-50 flex flex-col border-l border-black/[0.06]"
                         >
-                            {/* Header */}
-                            <div className="flex items-center justify-between p-6 border-b border-gray-100">
-                                <div className="flex items-center gap-3">
-                                    <div className="relative w-9 h-9">
-                                        <Image src="/images/logo.png" alt="TerraKnots" fill className="object-contain" />
-                                    </div>
-                                    <span className="font-heading font-bold text-lg text-dark">TerraKnots</span>
-                                </div>
-                                <button onClick={() => setMobileOpen(false)} className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center">
-                                    <X size={18} />
+                            <div className="flex items-center justify-between px-6 py-4 border-b border-black/[0.06]">
+                                <span className="font-semibold text-base text-dark">Menu</span>
+                                <button
+                                    onClick={() => setMobileOpen(false)}
+                                    className="w-8 h-8 rounded-full bg-off-white flex items-center justify-center text-dark"
+                                    aria-label="Close menu"
+                                >
+                                    <X size={16} />
                                 </button>
                             </div>
 
-                            {/* Nav Links */}
-                            <nav className="flex-1 p-6 space-y-1">
-                                {navLinks.map((link, i) => (
-                                    <motion.div
+                            <nav className="flex-1 p-4 space-y-1">
+                                {navLinks.map((link) => (
+                                    <Link
                                         key={link.href}
-                                        initial={{ opacity: 0, x: 20 }}
-                                        animate={{ opacity: 1, x: 0 }}
-                                        transition={{ delay: i * 0.07 }}
+                                        href={link.href}
+                                        onClick={() => setMobileOpen(false)}
+                                        className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
+                                            isActive(link.href)
+                                                ? 'bg-off-white text-dark'
+                                                : 'text-light hover:text-dark hover:bg-off-white/60'
+                                        }`}
                                     >
-                                        <Link
-                                            href={link.href}
-                                            onClick={() => setMobileOpen(false)}
-                                            className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all ${
-                                                isActive(link.href)
-                                                    ? 'bg-primary/10 text-primary'
-                                                    : 'text-dark hover:bg-gray-50'
-                                            }`}
-                                        >
-                                            {link.label}
-                                            <span className="text-light text-xs">→</span>
-                                        </Link>
-                                    </motion.div>
+                                        {link.label}
+                                    </Link>
                                 ))}
                             </nav>
 
-                            {/* Bottom actions */}
-                            <div className="p-6 border-t border-gray-100 space-y-3">
+                            <div className="p-4 border-t border-black/[0.06] space-y-2">
                                 {isAuthenticated ? (
                                     <>
-                                        <Link href="/account" onClick={() => setMobileOpen(false)} className="btn-primary w-full text-center text-sm">
+                                        <Link
+                                            href="/account"
+                                            onClick={() => setMobileOpen(false)}
+                                            className="btn-primary w-full text-center text-sm py-2.5"
+                                        >
                                             My Account
                                         </Link>
-                                        <button onClick={() => { logout(); setMobileOpen(false); }} className="btn-secondary w-full text-sm text-error border-error/30">
+                                        <button
+                                            onClick={() => {
+                                                logout();
+                                                setMobileOpen(false);
+                                            }}
+                                            className="btn-secondary w-full text-sm py-2.5 text-error"
+                                        >
                                             Sign Out
                                         </button>
                                     </>
                                 ) : (
                                     <>
-                                        <Link href="/login" onClick={() => setMobileOpen(false)} className="btn-primary block text-center text-sm">
-                                            Log In
+                                        <Link
+                                            href="/login"
+                                            onClick={() => setMobileOpen(false)}
+                                            className="btn-primary w-full text-center text-sm py-2.5"
+                                        >
+                                            Sign In
                                         </Link>
-                                        <Link href="/register" onClick={() => setMobileOpen(false)} className="btn-secondary block text-center text-sm">
+                                        <Link
+                                            href="/register"
+                                            onClick={() => setMobileOpen(false)}
+                                            className="btn-secondary w-full text-center text-sm py-2.5"
+                                        >
                                             Create Account
                                         </Link>
                                     </>
@@ -341,11 +347,9 @@ export default function Navbar() {
                 )}
             </AnimatePresence>
 
-            {/* Cart Drawer */}
             <CartDrawer isOpen={cartOpen} toggleCart={() => setCartOpen(false)} />
 
-            {/* Navbar spacer */}
-            <div className="h-[72px]" />
+            <div className="h-14 md:h-16" />
         </>
     );
 }

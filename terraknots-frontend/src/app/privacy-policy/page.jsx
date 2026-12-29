@@ -3,59 +3,55 @@
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import AnnouncementBar from '@/components/layout/AnnouncementBar';
-import { Shield, Lock, Eye, FileText } from 'lucide-react';
 
 export default function PrivacyPolicy() {
     return (
         <>
             <AnnouncementBar />
             <Navbar />
-            <main className="min-h-screen bg-background py-20 px-6">
-                <div className="max-w-4xl mx-auto space-y-16">
-                    <div className="text-center space-y-4">
-                        <h1 className="text-5xl font-heading font-bold text-dark">Your Privacy</h1>
-                        <p className="text-light italic font-accent text-2xl">How we protect your trust and data.</p>
+
+            <main className="min-h-[calc(100vh-140px)] bg-background py-14 px-4">
+                <div className="max-w-3xl mx-auto space-y-8">
+                    <div className="space-y-2">
+                        <span className="section-label">Legal</span>
+                        <h1 className="text-3xl md:text-4xl font-semibold text-dark tracking-tight">
+                            Privacy Policy
+                        </h1>
                     </div>
 
-                    <div className="bg-white p-12 md:p-16 rounded-[4rem] border border-gray-100 shadow-sm space-y-12 text-light text-sm leading-[1.8] font-medium">
-                        <section className="space-y-4">
-                            <div className="flex items-center space-x-3 text-dark">
-                                <Eye size={20} />
-                                <h2 className="text-xl font-heading font-bold">What we collect</h2>
-                            </div>
-                            <p>When you purchase something from our store, we collect the personal information you give us such as your name, address and email address. When you browse our store, we also automatically receive your computer’s internet protocol (IP) address in order to provide us with information that helps us learn about your browser and operating system.</p>
+                    <div className="bg-white p-6 md:p-8 rounded-2xl border border-black/[0.06] space-y-6 text-sm text-light leading-relaxed">
+                        <section className="space-y-2">
+                            <h2 className="text-base font-semibold text-dark">Information We Collect</h2>
+                            <p>
+                                When you create an account or place an order, we collect your name, email address, phone number, and shipping address strictly to fulfill and communicate about your orders.
+                            </p>
                         </section>
 
-                        <section className="space-y-4">
-                            <div className="flex items-center space-x-3 text-dark">
-                                <Lock size={20} />
-                                <h2 className="text-xl font-heading font-bold">Consent</h2>
-                            </div>
-                            <p>How do you get my consent? When you provide us with personal information to complete a transaction, verify your credit card, place an order, arrange for a delivery or return a purchase, we imply that you consent to our collecting it and using it for that specific reason only.</p>
+                        <section className="space-y-2">
+                            <h2 className="text-base font-semibold text-dark">How We Use Your Data</h2>
+                            <p>
+                                Your information is used to confirm orders, verify UPI/COD payments, arrange courier delivery, and send status updates. We never sell or rent personal information to third parties.
+                            </p>
                         </section>
 
-                        <section className="space-y-4">
-                            <div className="flex items-center space-x-3 text-dark">
-                                <Shield size={20} />
-                                <h2 className="text-xl font-heading font-bold">Disclosure</h2>
-                            </div>
-                            <p>We may disclose your personal information if we are required by law to do so or if you violate our Terms of Service.</p>
+                        <section className="space-y-2">
+                            <h2 className="text-base font-semibold text-dark">Third-Party Services</h2>
+                            <p>
+                                We share only necessary delivery details with our courier partners and store media securely via Cloudinary.
+                            </p>
                         </section>
 
-                        <section className="space-y-4">
-                            <div className="flex items-center space-x-3 text-dark">
-                                <FileText size={20} />
-                                <h2 className="text-xl font-heading font-bold">Third-Party Services</h2>
-                            </div>
-                            <p>In general, the third-party providers used by us will only collect, use and disclose your information to the extent necessary to allow them to perform the services they provide to us (e.g. Razorpay for payments, Courier partners for shipping).</p>
-                        </section>
-
-                        <div className="p-8 bg-background rounded-3xl border-2 border-dashed border-gray-100 text-center italic text-xs">
-                            Last updated: October 2024. For questions, contact hello@terraknots.com
-                        </div>
+                        <p className="text-xs pt-2 border-t border-black/[0.06]">
+                            Questions about privacy? Email{' '}
+                            <a href="mailto:terraknotshere@gmail.com" className="text-dark underline">
+                                terraknotshere@gmail.com
+                            </a>
+                            .
+                        </p>
                     </div>
                 </div>
             </main>
+
             <Footer />
         </>
     );

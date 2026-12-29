@@ -1,12 +1,12 @@
 const CustomOrder = require('../models/CustomOrder');
-const { sendEmail } = require('../utils/sendEmail');
+const Settings = require('../models/Settings');
+const { sendEmail, getAdminNotificationEmail } = require('../utils/sendEmail');
 const cloudinary = require('../config/cloudinary');
 
 exports.createCustomOrder = async (req, res, next) => {
     try {
-        const { name, email, phone, productType, description, budget, images } = req.body;
+        const { name, email, phone, productType, description, budget, budgetRange, deadline, images } = req.body;
 
-        // 1. Process Images to Cloudinary (if any)
         const uploadedImages = [];
         if (images && images.length > 0) {
             for (const img of images) {
@@ -15,36 +15,45 @@ exports.createCustomOrder = async (req, res, next) => {
             }
         }
 
-        // 2. Save to MongoDB
+        const resolvedBudget = budget || budgetRange || '';
         const newOrder = await CustomOrder.create({
-            customer: { name, email, phone },
-            productType,
+            customer: { name, email, phone: phone || '' },
+            productType: productType || 'Custom',
             description,
-            budget,
-            referenceImages: uploadedImages
+            budget: resolvedBudget,
+            deadline: deadline || '',
+            referenceImages: uploadedImages,
         });
 
-        // 3. Logic for Admin Notification (Pseudo-code for WhatsApp/Email)
-        try {
-            await sendEmail({
-                email: process.env.SMTP_EMAIL,
-                subject: `New Custom Order Request - ${productType}`,
-                html: `
-          <h2>New Custom Order Request</h2>
-          <p><strong>Name:</strong> ${name}</p>
-          <p><strong>Email:</strong> ${email}</p>
-          <p><strong>Phone:</strong> ${phone}</p>
-          <p><strong>Product Type:</strong> ${productType}</p>
-          <p><strong>Budget Range:</strong> ${budget || 'Not specified'}</p>
-          <p><strong>Description:</strong></p>
-          <p>${description}</p>
-        `,
-            });
-        } catch (emailError) {
-            console.error('Error sending admin notification:', emailError);
-        }
+        const settings = await Settings.findOne().lean().catch(() => null);
+        const adminEmail = getAdminNotificationEmail(settings);
 
-        res.status(201).json({ success: true, data: newOrder });
+        await sendEmail({
+            email: adminEmail,
+            replyTo: email,
+            subject: `New Custom Order Request — ${productType || 'Custom'}`,
+            html: `
+              <div style="font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#1D1D1F;max-width:560px;margin:0 auto;">
+                <h2 style="margin-bottom:12px;">New Custom Order Request</h2>
+                <p><strong>Name:</strong> ${name}</p>
+                <p><strong>Email:</strong> ${email}</p>
+                <p><strong>Phone:</strong> ${phone || 'Not provided'}</p>
+                <p><strong>Product Type:</strong> ${productType || 'Custom'}</p>
+                <p><strong>Budget Range:</strong> ${resolvedBudget || 'Not specified'}</p>
+                <p><strong>Target Deadline:</strong> ${deadline || 'Not specified'}</p>
+                <p><strong>Description:</strong></p>
+                <p style="background:#FAF9F6;padding:12px;border-radius:8px;">${description}</p>
+              </div>
+            `,
+        }).catch((emailError) => {
+            console.error('Error sending custom order admin notification:', emailError.message);
+        });
+
+        res.status(201).json({
+            success: true,
+            message: 'Custom order request submitted! We will reply to your email shortly.',
+            data: newOrder,
+        });
     } catch (error) {
         next(error);
     }

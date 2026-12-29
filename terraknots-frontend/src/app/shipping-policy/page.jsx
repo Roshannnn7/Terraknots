@@ -3,69 +3,52 @@
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import AnnouncementBar from '@/components/layout/AnnouncementBar';
-import { Truck, MapPin, Clock, ShieldCheck } from 'lucide-react';
 
 export default function ShippingPolicy() {
     return (
         <>
             <AnnouncementBar />
             <Navbar />
-            <main className="min-h-screen bg-background py-20 px-6">
-                <div className="max-w-4xl mx-auto space-y-16">
-                    <div className="text-center space-y-4">
-                        <h1 className="text-5xl font-heading font-bold text-dark">Journey to You</h1>
-                        <p className="text-light italic font-accent text-2xl">How we ship our handmade treasures.</p>
+
+            <main className="min-h-[calc(100vh-140px)] bg-background py-14 px-4">
+                <div className="max-w-3xl mx-auto space-y-8">
+                    <div className="space-y-2">
+                        <span className="section-label">Shipping</span>
+                        <h1 className="text-3xl md:text-4xl font-semibold text-dark tracking-tight">
+                            Shipping Policy
+                        </h1>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-                        <div className="bg-white p-10 rounded-[3rem] border border-gray-100 shadow-sm space-y-6">
-                            <div className="w-12 h-12 bg-primary/10 text-primary rounded-2xl flex items-center justify-center">
-                                <Clock size={24} />
-                            </div>
-                            <h3 className="text-2xl font-heading font-bold text-dark">Processing Time</h3>
-                            <p className="text-light text-sm leading-relaxed">
-                                Every piece is checked and packed with care by the maker themselves.
-                                Standard items ship within <strong>2-4 business days</strong>.
-                                Custom orders require <strong>7-12 business days</strong> as they are made from scratch just for you.
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="bg-white p-6 rounded-2xl border border-black/[0.06] space-y-2">
+                            <h2 className="text-base font-semibold text-dark">Processing Time</h2>
+                            <p className="text-sm text-light leading-relaxed">
+                                Ready-to-ship items dispatch within <strong>2–4 business days</strong>. Custom orders typically take <strong>7–10 business days</strong>.
                             </p>
                         </div>
 
-                        <div className="bg-white p-10 rounded-[3rem] border border-gray-100 shadow-sm space-y-6">
-                            <div className="w-12 h-12 bg-accent/10 text-accent rounded-2xl flex items-center justify-center">
-                                <Truck size={24} />
-                            </div>
-                            <h3 className="text-2xl font-heading font-bold text-dark">Delivery Rates</h3>
-                            <p className="text-light text-sm leading-relaxed">
-                                Standard delivery within India: <strong>₹49</strong> per order.<br />
-                                Enjoy <strong>FREE SHIPPING</strong> on all treasures above <strong>₹499</strong>.<br />
-                                Cash on Delivery (COD) is available with an additional <strong>₹30</strong> collection fee.
+                        <div className="bg-white p-6 rounded-2xl border border-black/[0.06] space-y-2">
+                            <h2 className="text-base font-semibold text-dark">Shipping Rates</h2>
+                            <p className="text-sm text-light leading-relaxed">
+                                Standard shipping across India is <strong>₹49</strong>, and <strong>free</strong> on orders above <strong>₹499</strong>. Cash on Delivery includes a ₹30 fee.
                             </p>
                         </div>
                     </div>
 
-                    <div className="bg-white p-10 md:p-14 rounded-[4rem] border border-gray-100 shadow-sm space-y-8">
-                        <div className="flex items-center space-x-4 mb-4">
-                            <div className="p-3 bg-terracotta/10 text-terracotta rounded-2xl">
-                                <MapPin size={24} />
-                            </div>
-                            <h3 className="text-3xl font-heading font-bold text-dark">Coverage & Tracking</h3>
-                        </div>
-
-                        <div className="space-y-6 text-light text-sm leading-relaxed italic">
-                            <p>We ship across India using reliable courier partners like Delhivery, BlueDart, and DTDC. Once your order leaves the workshop, you will receive an email with a tracking ID.</p>
-                            <ul className="space-y-4 list-disc pl-6 marker:text-primary">
-                                <li>Delivery usually takes 3-7 business days after shipping, depending on your location.</li>
-                                <li>Please ensure the delivery address is correct. We cannot redirect shipments once they are in transit.</li>
-                                <li>In case of a non-delivery due to an incorrect address or refusal, a re-shipping fee may apply.</li>
-                            </ul>
-                        </div>
-                    </div>
-
-                    <div className="text-center italic text-light text-xs font-medium uppercase tracking-[0.2em]">
-                        Handmade with love • Delivered with care
+                    <div className="bg-white p-6 md:p-8 rounded-2xl border border-black/[0.06] space-y-4 text-sm text-light leading-relaxed">
+                        <h2 className="text-base font-semibold text-dark">Delivery &amp; Tracking</h2>
+                        <p>
+                            We ship across India via trusted courier partners (Delhivery, BlueDart, DTDC, India Post). Once dispatched, your tracking ID is emailed to your account address and available on the Track Order page.
+                        </p>
+                        <ul className="list-disc pl-5 space-y-2">
+                            <li>Estimated delivery time is 3–7 business days after dispatch depending on location.</li>
+                            <li>Please verify your address and 6-digit pincode carefully before placing an order.</li>
+                            <li>For address corrections before dispatch, email terraknotshere@gmail.com right away.</li>
+                        </ul>
                     </div>
                 </div>
             </main>
+
             <Footer />
         </>
     );

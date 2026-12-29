@@ -1,6 +1,12 @@
 const User = require('../models/User');
+const Settings = require('../models/Settings');
 const generateToken = require('../utils/generateToken');
-const { sendEmail, getWelcomeEmail, getPasswordResetEmail } = require('../utils/sendEmail');
+const {
+    sendEmail,
+    getWelcomeEmail,
+    getPasswordResetEmail,
+    getAdminNotificationEmail,
+} = require('../utils/sendEmail');
 const crypto = require('crypto');
 
 // @desc    Register user
@@ -38,11 +44,23 @@ exports.register = async (req, res, next) => {
         // Send welcome email (asynchronous - don't await)
         sendEmail({
             email: user.email,
-            subject: 'Welcome to TerraKnots! ✨',
+            subject: 'Welcome to TerraKnots',
             html: getWelcomeEmail(user.name),
         }).catch(emailError => {
-            console.error('Error sending welcome email:', emailError);
+            console.error('Error sending welcome email:', emailError.message);
         });
+
+        // Notify admin on new customer signup if enabled
+        Settings.findOne().lean().then((settings) => {
+            if (settings?.notifications?.emailOnNewSignup) {
+                const adminEmail = getAdminNotificationEmail(settings);
+                sendEmail({
+                    email: adminEmail,
+                    subject: `New Customer Registered — ${user.name}`,
+                    html: `<p><strong>Name:</strong> ${user.name}</p><p><strong>Email:</strong> ${user.email}</p>`,
+                }).catch(() => {});
+            }
+        }).catch(() => {});
 
         res.status(201).json({
             success: true,
@@ -104,6 +122,7 @@ exports.login = async (req, res, next) => {
                 name: user.name,
                 email: user.email,
                 phone: user.phone,
+                address: user.address,
                 role: user.role,
             },
         });
@@ -133,12 +152,19 @@ exports.getMe = async (req, res, next) => {
 // @access  Private
 exports.updateProfile = async (req, res, next) => {
     try {
-        const { name, phone, email } = req.body;
+        const { name, phone, address } = req.body;
 
         const fieldsToUpdate = {};
-        if (name) fieldsToUpdate.name = name;
-        if (phone) fieldsToUpdate.phone = phone;
-        if (email) fieldsToUpdate.email = email.toLowerCase();
+        if (name !== undefined) fieldsToUpdate.name = String(name).trim();
+        if (phone !== undefined) fieldsToUpdate.phone = String(phone).replace(/[^\d]/g, '').slice(0, 10);
+        if (address && typeof address === 'object') {
+            fieldsToUpdate.address = {
+                street: String(address.street || '').trim(),
+                city: String(address.city || '').trim(),
+                state: String(address.state || '').trim(),
+                pincode: String(address.pincode || '').replace(/[^\d]/g, '').slice(0, 6),
+            };
+        }
 
         const user = await User.findByIdAndUpdate(
             req.user._id,

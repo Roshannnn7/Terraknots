@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowUp } from 'lucide-react';
 
 export default function ScrollToTop() {
@@ -22,29 +21,16 @@ export default function ScrollToTop() {
         return () => window.removeEventListener('scroll', onScroll);
     }, []);
 
-    const scrollToTop = () => {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-    };
+    if (!visible) return null;
 
     return (
-        <AnimatePresence>
-            {visible && (
-                <motion.button
-                    initial={{ opacity: 0, y: 20, scale: 0.8 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 20, scale: 0.8 }}
-                    whileHover={{ scale: 1.1, y: -2 }}
-                    whileTap={{ scale: 0.9 }}
-                    transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-                    onClick={scrollToTop}
-                    className="fixed bottom-24 right-4 md:bottom-8 md:right-6 z-40 w-11 h-11 rounded-full flex items-center justify-center text-white shadow-button"
-                    style={{ backgroundColor: '#C4A882' }}
-                    aria-label="Back to top"
-                    title="Back to top"
-                >
-                    <ArrowUp size={18} />
-                </motion.button>
-            )}
-        </AnimatePresence>
+        <button
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="fixed bottom-20 right-16 md:bottom-6 md:right-20 z-40 w-11 h-11 rounded-full bg-white border border-black/10 text-dark shadow-card-hover flex items-center justify-center hover:scale-105 transition-transform"
+            aria-label="Back to top"
+            title="Back to top"
+        >
+            <ArrowUp size={17} strokeWidth={1.8} />
+        </button>
     );
 }

@@ -16,14 +16,18 @@ export const WishlistProvider = ({ children }) => {
             if (isAuthenticated) {
                 try {
                     const { data } = await api.get('/wishlist');
-                    setWishlist(data.wishlist.products);
+                    setWishlist((data.wishlist?.products || []).filter(Boolean));
                 } catch (error) {
                     console.error('Error loading wishlist:', error);
                 }
             } else {
-                const localWishlist = localStorage.getItem('terra_wishlist');
-                if (localWishlist) {
-                    setWishlist(JSON.parse(localWishlist));
+                try {
+                    const localWishlist = localStorage.getItem('terra_wishlist');
+                    if (localWishlist) {
+                        setWishlist(JSON.parse(localWishlist));
+                    }
+                } catch {
+                    setWishlist([]);
                 }
             }
             setLoading(false);
@@ -39,12 +43,8 @@ export const WishlistProvider = ({ children }) => {
 
     const addToWishlist = async (product) => {
         if (isAuthenticated) {
-            try {
-                const { data } = await api.post(`/wishlist/${product._id}`);
-                setWishlist(data.wishlist.products);
-            } catch (error) {
-                throw error;
-            }
+            const { data } = await api.post(`/wishlist/${product._id}`);
+            setWishlist((data.wishlist?.products || []).filter(Boolean));
         } else {
             if (!wishlist.find(p => p._id === product._id)) {
                 setWishlist([...wishlist, product]);
@@ -54,19 +54,15 @@ export const WishlistProvider = ({ children }) => {
 
     const removeFromWishlist = async (productId) => {
         if (isAuthenticated) {
-            try {
-                const { data } = await api.delete(`/wishlist/${productId}`);
-                setWishlist(data.wishlist.products);
-            } catch (error) {
-                throw error;
-            }
+            const { data } = await api.delete(`/wishlist/${productId}`);
+            setWishlist((data.wishlist?.products || []).filter(Boolean));
         } else {
             setWishlist(wishlist.filter(p => p._id !== productId));
         }
     };
 
     const isInWishlist = (productId) => {
-        return !!wishlist.find(p => p._id === productId);
+        return !!wishlist.find(p => p?._id === productId);
     };
 
     const toggleWishlist = async (product) => {
@@ -81,6 +77,7 @@ export const WishlistProvider = ({ children }) => {
         <WishlistContext.Provider
             value={{
                 wishlist,
+                wishlistCount: wishlist.length,
                 loading,
                 addToWishlist,
                 removeFromWishlist,

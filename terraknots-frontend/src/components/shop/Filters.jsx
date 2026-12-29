@@ -11,10 +11,8 @@ const Filters = ({ filters, setFilters }) => {
         const fetchCategories = async () => {
             try {
                 const res = await api.get('/categories');
-                setCategories(res.data.data || []);
-            } catch (error) {
-                console.error('Failed to fetch categories');
-            }
+                setCategories(res.data?.data || []);
+            } catch {}
         };
         fetchCategories();
     }, []);
@@ -30,69 +28,82 @@ const Filters = ({ filters, setFilters }) => {
 
     const handleMaterialChange = (material) => {
         const newMaterials = filters.materials.includes(material)
-            ? filters.materials.filter(m => m !== material)
+            ? filters.materials.filter((m) => m !== material)
             : [...filters.materials, material];
         setFilters({ ...filters, materials: newMaterials, page: 1 });
     };
 
     return (
-        <div className="space-y-10">
-            {/* Categories */}
-            <div className="space-y-4">
-                <h4 className="text-lg font-heading font-bold text-dark border-b border-gray-100 pb-2 uppercase tracking-widest text-[10px]">Collections</h4>
-                <div className="flex flex-col space-y-2">
+        <div className="space-y-8">
+            <div className="space-y-3">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-light pb-2 border-b border-black/[0.06]">
+                    Collections
+                </h4>
+                <div className="flex flex-col space-y-1">
                     <button
                         onClick={() => handleCategoryChange('All')}
-                        className={`text-left text-sm py-1 transition-colors ${filters.category === 'All' ? 'text-primary font-bold' : 'text-light hover:text-primary'}`}
+                        className={`text-left text-sm py-1.5 transition-colors ${
+                            filters.category === 'All' ? 'text-dark font-semibold' : 'text-light hover:text-dark'
+                        }`}
                     >
                         All Collections
                     </button>
-                    {categories.map(cat => (
-                        <button
-                            key={cat.name}
-                            onClick={() => handleCategoryChange(cat.name)}
-                            className={`text-left text-sm py-1 transition-colors flex items-center justify-between group ${filters.category === cat.name ? 'text-primary font-bold' : 'text-light hover:text-primary'}`}
-                        >
-                            <span>{cat.name}</span>
-                            <span className={`text-[10px] px-2 py-0.5 rounded-full ${filters.category === cat.name ? 'bg-primary text-white' : 'bg-gray-100 text-light group-hover:bg-primary/10 group-hover:text-primary'}`}>
-                                {cat.productCount || 0}
-                            </span>
-                        </button>
-                    ))}
+                    {categories.map((cat) => {
+                        const active =
+                            filters.category?.toLowerCase() === cat.name.toLowerCase() ||
+                            filters.category?.toLowerCase() === cat.slug?.toLowerCase();
+                        return (
+                            <button
+                                key={cat._id || cat.name}
+                                onClick={() => handleCategoryChange(cat.name)}
+                                className={`text-left text-sm py-1.5 transition-colors flex items-center justify-between ${
+                                    active ? 'text-dark font-semibold' : 'text-light hover:text-dark'
+                                }`}
+                            >
+                                <span>{cat.name}</span>
+                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-off-white text-light">
+                                    {cat.productCount || 0}
+                                </span>
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 
-            {/* Price Ranges */}
-            <div className="space-y-4">
-                <h4 className="text-lg font-heading font-bold text-dark border-b border-gray-100 pb-2 uppercase tracking-widest text-[10px]">Price Range</h4>
+            <div className="space-y-3">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-light pb-2 border-b border-black/[0.06]">
+                    Price Range
+                </h4>
                 <div className="flex flex-col space-y-2">
-                    {PRICE_RANGES.map(range => (
-                        <label key={range.value} className="flex items-center space-x-3 cursor-pointer group">
+                    {PRICE_RANGES.map((range) => (
+                        <label key={range.value} className="flex items-center gap-2.5 cursor-pointer">
                             <input
                                 type="radio"
                                 name="price"
-                                className="w-4 h-4 border-gray-300 text-primary focus:ring-primary"
+                                className="accent-dark"
                                 checked={`${filters.minPrice}-${filters.maxPrice}` === range.value}
                                 onChange={() => handlePriceChange(range.value)}
                             />
-                            <span className="text-sm text-light group-hover:text-primary transition-colors">{range.label}</span>
+                            <span className="text-sm text-dark">{range.label}</span>
                         </label>
                     ))}
                 </div>
             </div>
 
-            {/* Materials */}
-            <div className="space-y-4">
-                <h4 className="text-lg font-heading font-bold text-dark border-b border-gray-100 pb-2 uppercase tracking-widest text-[10px]">Materials</h4>
-                <div className="flex flex-wrap gap-2">
-                    {MATERIALS.map(material => (
+            <div className="space-y-3">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-light pb-2 border-b border-black/[0.06]">
+                    Materials
+                </h4>
+                <div className="flex flex-wrap gap-1.5">
+                    {MATERIALS.map((material) => (
                         <button
                             key={material}
                             onClick={() => handleMaterialChange(material)}
-                            className={`px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-tighter transition-all ${filters.materials.includes(material)
-                                    ? 'bg-primary text-white shadow-sm'
-                                    : 'bg-white text-light border border-gray-200 hover:border-primary'
-                                }`}
+                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                                filters.materials.includes(material)
+                                    ? 'bg-dark text-white'
+                                    : 'bg-off-white text-dark hover:bg-light-gray'
+                            }`}
                         >
                             {material}
                         </button>
@@ -100,35 +111,35 @@ const Filters = ({ filters, setFilters }) => {
                 </div>
             </div>
 
-            {/* Active Stock */}
-            <div className="space-y-4">
-                <label className="flex items-center space-x-3 cursor-pointer group">
+            <div>
+                <label className="flex items-center gap-2.5 cursor-pointer">
                     <input
                         type="checkbox"
-                        className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
+                        className="accent-dark"
                         checked={filters.inStock}
                         onChange={(e) => setFilters({ ...filters, inStock: e.target.checked, page: 1 })}
                     />
-                    <span className="text-sm font-bold text-dark italic group-hover:text-primary transition-colors">Only In Stock Items</span>
+                    <span className="text-sm font-medium text-dark">In stock only</span>
                 </label>
             </div>
 
-            {/* Reset Button */}
             <button
-                onClick={() => setFilters({
-                    category: 'All',
-                    minPrice: '',
-                    maxPrice: '',
-                    materials: [],
-                    inStock: false,
-                    search: '',
-                    sortBy: 'newest',
-                    page: 1,
-                    limit: 24
-                })}
-                className="w-full py-4 text-[10px] font-bold uppercase tracking-widest text-light border border-dashed border-gray-300 rounded-2xl hover:bg-gray-50 transition-colors"
+                onClick={() =>
+                    setFilters({
+                        category: 'All',
+                        minPrice: '',
+                        maxPrice: '',
+                        materials: [],
+                        inStock: false,
+                        search: '',
+                        sortBy: 'newest',
+                        page: 1,
+                        limit: 24,
+                    })
+                }
+                className="w-full btn-secondary py-2.5 text-xs"
             >
-                Clear All Filters
+                Reset Filters
             </button>
         </div>
     );

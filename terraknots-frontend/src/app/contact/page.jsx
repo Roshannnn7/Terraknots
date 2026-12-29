@@ -7,16 +7,15 @@ import Footer from '@/components/layout/Footer';
 import { CONTACT_SUBJECTS } from '@/lib/constants';
 import { toast } from 'react-toastify';
 import api from '@/lib/api';
-import { motion } from 'framer-motion';
 import { Mail, Phone, MapPin, Send, MessageCircle } from 'lucide-react';
 
-const ContactPage = () => {
+export default function ContactPage() {
     const [formData, setFormData] = useState({
         name: '',
         email: '',
         phone: '',
         subject: CONTACT_SUBJECTS[0],
-        message: ''
+        message: '',
     });
     const [loading, setLoading] = useState(false);
 
@@ -31,10 +30,10 @@ const ContactPage = () => {
                 email: '',
                 phone: '',
                 subject: CONTACT_SUBJECTS[0],
-                message: ''
+                message: '',
             });
         } catch (error) {
-            toast.error(error.response?.data?.message || 'Error sending message');
+            toast.error(error.response?.data?.message || 'Unable to send message');
         } finally {
             setLoading(false);
         }
@@ -45,156 +44,141 @@ const ContactPage = () => {
             <AnnouncementBar />
             <Navbar />
 
-            <main className="pt-32 pb-24 bg-background">
-                <div className="container mx-auto px-4 md:px-6">
-                    <div className="max-w-6xl mx-auto">
+            <main className="py-14 md:py-20 bg-background min-h-[calc(100vh-140px)]">
+                <div className="container max-w-5xl">
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+                        <div className="lg:col-span-5 space-y-8">
+                            <div className="space-y-2">
+                                <span className="section-label">Support</span>
+                                <h1 className="text-3xl md:text-4xl font-semibold text-dark tracking-tight">
+                                    Get in touch
+                                </h1>
+                                <p className="text-sm text-light leading-relaxed">
+                                    Questions about an order, delivery status, or custom work? Send us a message anytime.
+                                </p>
+                            </div>
 
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-20">
-
-                            {/* Contact Info */}
-                            <div className="space-y-12">
-                                <motion.div
-                                    initial={{ opacity: 0, x: -30 }}
-                                    animate={{ opacity: 1, x: 0 }}
-                                    className="space-y-6"
-                                >
-                                    <h1 className="text-4xl md:text-6xl font-heading font-bold text-dark">Get in Touch</h1>
-                                    <p className="text-lg text-light leading-relaxed">
-                                        Have a question about an order? Want to share some feedback? Or just want to say hello? We are all ears!
-                                    </p>
-                                </motion.div>
-
-                                <div className="space-y-8">
-                                    <div className="flex items-start space-x-6">
-                                        <div className="w-14 h-14 rounded-2xl bg-white shadow-sm flex items-center justify-center text-primary flex-shrink-0">
-                                            <Mail size={24} />
-                                        </div>
-                                        <div>
-                                            <h4 className="font-heading font-bold text-dark text-xl">Email Us</h4>
-                                            <p className="text-light">hello@terraknots.com</p>
-                                            <p className="text-xs text-primary font-bold uppercase tracking-widest mt-1">Response within 24 hours</p>
-                                        </div>
+                            <div className="space-y-5">
+                                <div className="flex items-start gap-3.5">
+                                    <div className="w-10 h-10 rounded-xl bg-white border border-black/[0.06] flex items-center justify-center text-dark shrink-0">
+                                        <Mail size={17} />
                                     </div>
-
-                                    <div className="flex items-start space-x-6">
-                                        <div className="w-14 h-14 rounded-2xl bg-white shadow-sm flex items-center justify-center text-primary flex-shrink-0">
-                                            <Phone size={24} />
-                                        </div>
-                                        <div>
-                                            <h4 className="font-heading font-bold text-dark text-xl">Call / WhatsApp</h4>
-                                            <p className="text-light">+91 9035999354</p>
-                                            <p className="text-xs text-primary font-bold uppercase tracking-widest mt-1">Mon - Sat | 10am - 7pm</p>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex items-start space-x-6">
-                                        <div className="w-14 h-14 rounded-2xl bg-white shadow-sm flex items-center justify-center text-primary flex-shrink-0">
-                                            <MapPin size={24} />
-                                        </div>
-                                        <div>
-                                            <h4 className="font-heading font-bold text-dark text-xl">Our Studio</h4>
-                                            <p className="text-light">Handcrafted with love in <br /> Mumbai, Maharashtra, India 🇮🇳</p>
-                                        </div>
+                                    <div>
+                                        <p className="text-xs font-medium text-dark">Email</p>
+                                        <p className="text-sm text-light">terraknotshere@gmail.com</p>
                                     </div>
                                 </div>
 
-                                <div className="p-8 bg-primary/5 rounded-[3rem] border border-primary/10 space-y-4">
-                                    <h4 className="font-heading font-bold text-dark flex items-center">
-                                        <MessageCircle size={20} className="mr-2 text-primary" />
-                                        Quick WhatsApp Chat
-                                    </h4>
-                                    <p className="text-sm text-light">Need a faster response? Text us directly on WhatsApp for quick inquiries about product availability or custom orders.</p>
-                                    <a href="https://wa.me/919035999354" className="inline-block px-8 py-3 bg-[#25D366] text-white rounded-full font-bold text-sm shadow-lg shadow-[#25D366]/20 transform transition hover:scale-105 active:scale-95">
-                                        Chat on WhatsApp
-                                    </a>
+                                <div className="flex items-start gap-3.5">
+                                    <div className="w-10 h-10 rounded-xl bg-white border border-black/[0.06] flex items-center justify-center text-dark shrink-0">
+                                        <Phone size={17} />
+                                    </div>
+                                    <div>
+                                        <p className="text-xs font-medium text-dark">WhatsApp</p>
+                                        <p className="text-sm text-light">+91 9035999354 · Mon–Sat, 10am–7pm</p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-3.5">
+                                    <div className="w-10 h-10 rounded-xl bg-white border border-black/[0.06] flex items-center justify-center text-dark shrink-0">
+                                        <MapPin size={17} />
+                                    </div>
+                                    <div>
+                                        <p className="text-xs font-medium text-dark">Studio</p>
+                                        <p className="text-sm text-light">Mumbai, Maharashtra, India</p>
+                                    </div>
                                 </div>
                             </div>
 
-                            {/* Contact Form */}
-                            <motion.div
-                                initial={{ opacity: 0, x: 30 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                className="bg-white p-10 md:p-14 rounded-[3.5rem] shadow-xl shadow-primary/5 border border-primary/5"
+                            <a
+                                href="https://wa.me/919035999354"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn-secondary inline-flex items-center gap-2 text-xs px-5 py-2.5"
                             >
-                                <form onSubmit={handleSubmit} className="space-y-6">
-                                    <div className="space-y-2">
-                                        <label className="text-xs font-bold uppercase tracking-widest text-light pl-4">Your Name</label>
+                                <MessageCircle size={15} />
+                                Chat on WhatsApp
+                            </a>
+                        </div>
+
+                        <div className="lg:col-span-7 bg-white p-6 md:p-8 rounded-2xl border border-black/[0.06] shadow-card">
+                            <form onSubmit={handleSubmit} className="space-y-4">
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-medium text-dark">Name</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={formData.name}
+                                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                        className="input-field"
+                                        placeholder="Your name"
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div className="space-y-1.5">
+                                        <label className="text-xs font-medium text-dark">Email</label>
                                         <input
-                                            type="text"
+                                            type="email"
                                             required
-                                            value={formData.name}
-                                            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                            value={formData.email}
+                                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                                             className="input-field"
-                                            placeholder="Jane Doe"
+                                            placeholder="name@example.com"
                                         />
                                     </div>
-
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold uppercase tracking-widest text-light pl-4">Email Address</label>
-                                            <input
-                                                type="email"
-                                                required
-                                                value={formData.email}
-                                                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                                className="input-field"
-                                                placeholder="your@email.com"
-                                            />
-                                        </div>
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold uppercase tracking-widest text-light pl-4">Phone Number</label>
-                                            <input
-                                                type="text"
-                                                value={formData.phone}
-                                                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                                                className="input-field"
-                                                placeholder="Optional"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="space-y-2">
-                                        <label className="text-xs font-bold uppercase tracking-widest text-light pl-4">Subject</label>
-                                        <select
-                                            value={formData.subject}
-                                            onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                                            className="input-field appearance-none"
-                                        >
-                                            {CONTACT_SUBJECTS.map(sub => (
-                                                <option key={sub}>{sub}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-
-                                    <div className="space-y-2">
-                                        <label className="text-xs font-bold uppercase tracking-widest text-light pl-4">Your Message</label>
-                                        <textarea
-                                            rows={5}
-                                            required
-                                            value={formData.message}
-                                            onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                                            className="input-field resize-none"
-                                            placeholder="How can we help you today?"
+                                    <div className="space-y-1.5">
+                                        <label className="text-xs font-medium text-dark">Phone (Optional)</label>
+                                        <input
+                                            type="tel"
+                                            value={formData.phone}
+                                            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                                            className="input-field"
+                                            placeholder="10-digit number"
                                         />
                                     </div>
+                                </div>
 
-                                    <button
-                                        type="submit"
-                                        disabled={loading}
-                                        className="w-full btn-primary h-14 flex items-center justify-center space-x-3 text-lg"
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-medium text-dark">Subject</label>
+                                    <select
+                                        value={formData.subject}
+                                        onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                                        className="input-field"
                                     >
-                                        {loading ? (
-                                            <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                        ) : (
-                                            <>
-                                                <Send size={20} />
-                                                <span>Send Message</span>
-                                            </>
-                                        )}
-                                    </button>
-                                </form>
-                            </motion.div>
+                                        {CONTACT_SUBJECTS.map((sub) => (
+                                            <option key={sub}>{sub}</option>
+                                        ))}
+                                    </select>
+                                </div>
 
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-medium text-dark">Message</label>
+                                    <textarea
+                                        rows={5}
+                                        required
+                                        value={formData.message}
+                                        onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                                        className="input-field resize-none"
+                                        placeholder="How can we help?"
+                                    />
+                                </div>
+
+                                <button
+                                    type="submit"
+                                    disabled={loading}
+                                    className="w-full btn-primary h-11 flex items-center justify-center gap-2 text-sm"
+                                >
+                                    {loading ? (
+                                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                    ) : (
+                                        <>
+                                            <Send size={15} />
+                                            <span>Send Message</span>
+                                        </>
+                                    )}
+                                </button>
+                            </form>
                         </div>
                     </div>
                 </div>
@@ -203,6 +187,4 @@ const ContactPage = () => {
             <Footer />
         </>
     );
-};
-
-export default ContactPage;
+}

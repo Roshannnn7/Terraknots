@@ -5,7 +5,7 @@ const settingsSchema = new mongoose.Schema(
         // 🏪 TAB 1: General
         storeName: { type: String, default: 'TerraKnots' },
         storeTagline: { type: String, default: 'Handmade with heart, knot by knot' },
-        contactEmail: { type: String, default: 'hello@terraknots.com' },
+        contactEmail: { type: String, default: 'terraknotshere@gmail.com' },
         contactPhone: { type: String, default: '' },
         whatsappNumber: { type: String, default: '91XXXXXXXXXX' },
         storeAddress: { type: String, default: 'City, State, India' },
@@ -56,9 +56,9 @@ const settingsSchema = new mongoose.Schema(
         // 💰 TAB 4: Payments
         upiPayment: {
             enabled: { type: Boolean, default: true },
-            upiId: { type: String, default: 'yourname@upi' },
+            upiId: { type: String, default: '9035999354@axl' },
             qrCode: { type: String, default: '' },
-            instructions: { type: String, default: 'Scan the QR code or pay to the UPI ID provided and upload the screenshot.' }
+            instructions: { type: String, default: 'Scan the QR code or pay to the UPI ID provided and enter your Transaction ID.' }
         },
         codPayment: {
             enabled: { type: Boolean, default: true },
@@ -143,7 +143,7 @@ const settingsSchema = new mongoose.Schema(
         cart: {
             minOrderAmount: { type: Number, default: 0 },
             maxQuantityPerProduct: { type: Number, default: 10 },
-            guestCheckout: { type: String, enum: ['allow', 'require_login'], default: 'allow' }
+            guestCheckout: { type: String, enum: ['allow', 'require_login'], default: 'require_login' }
         },
         reviews: {
             allowReviews: { type: Boolean, default: true },

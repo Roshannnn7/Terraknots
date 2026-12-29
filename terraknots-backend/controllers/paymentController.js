@@ -15,10 +15,16 @@ if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
 // @access  Public
 exports.createRazorpayOrder = async (req, res, next) => {
     try {
+        if (!razorpay) {
+            return res.status(400).json({
+                success: false,
+                message: 'Online payment gateway is disabled. Please pay via UPI or Cash on Delivery.',
+            });
+        }
         const { amount } = req.body;
 
         const options = {
-            amount: amount * 100, // Razorpay expects amount in paise
+            amount: Math.round(Number(amount) * 100), // Razorpay expects integer amount in paise
             currency: 'INR',
             receipt: `receipt_${Date.now()}`,
         };

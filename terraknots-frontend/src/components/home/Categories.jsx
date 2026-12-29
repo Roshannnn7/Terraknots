@@ -1,98 +1,10 @@
 'use client';
 
-import { useRef, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
+import { ArrowRight } from 'lucide-react';
 import api from '@/lib/api';
-
-
-
-function CategoryCard({ cat, index }) {
-    const cardRef = useRef(null);
-    const x = useMotionValue(0);
-    const y = useMotionValue(0);
-    const rotateX = useSpring(useTransform(y, [-0.5, 0.5], [5, -5]), { stiffness: 300, damping: 30 });
-    const rotateY = useSpring(useTransform(x, [-0.5, 0.5], [-5, 5]), { stiffness: 300, damping: 30 });
-
-    const handleMouseMove = (e) => {
-        const rect = cardRef.current?.getBoundingClientRect();
-        if (!rect) return;
-        const relX = (e.clientX - rect.left) / rect.width - 0.5;
-        const relY = (e.clientY - rect.top) / rect.height - 0.5;
-        x.set(relX);
-        y.set(relY);
-    };
-
-    const handleMouseLeave = () => {
-        x.set(0);
-        y.set(0);
-    };
-
-    return (
-        <motion.div
-            ref={cardRef}
-            initial={{ opacity: 0, y: 40, scale: 0.95 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: true, margin: '-50px' }}
-            transition={{ delay: index * 0.1, duration: 0.6, ease: 'easeOut' }}
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
-            style={{ rotateX, rotateY, transformStyle: 'preserve-3d', perspective: '800px' }}
-        >
-            <Link href={`/shop?category=${cat.slug}`}>
-                <motion.div
-                    whileHover={{ y: -6 }}
-                    transition={{ duration: 0.3 }}
-                    className="relative rounded-3xl overflow-hidden cursor-pointer group"
-                    style={{ aspectRatio: '3/4', boxShadow: '0 4px 20px rgba(139,115,85,0.12)' }}
-                >
-                    {/* Image */}
-                    <Image
-                        src={cat.image}
-                        alt={cat.name}
-                        fill
-                        className="object-cover transition-transform duration-700 group-hover:scale-110"
-                    />
-
-                    {/* Gradient overlays */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-                    <motion.div
-                        className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
-                        style={{ background: `linear-gradient(to top, ${cat.accent}80, transparent)` }}
-                    />
-
-                    {/* Emoji top-left */}
-                    <motion.div
-                        className="absolute top-4 left-4 text-2xl"
-                        animate={{ rotate: [0, 10, 0, -10, 0] }}
-                        transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut', delay: index * 0.5 }}
-                    >
-                        {cat.emoji}
-                    </motion.div>
-
-                    {/* Count badge top-right */}
-                    <div className="absolute top-4 right-4 bg-white/20 backdrop-blur-sm text-white text-xs font-bold px-3 py-1 rounded-full border border-white/30">
-                        {cat.count} items
-                    </div>
-
-                    {/* Bottom content */}
-                    <div className="absolute bottom-0 left-0 right-0 p-5 text-white">
-                        <p className="text-xs font-semibold uppercase tracking-widest opacity-80 mb-1">
-                            {cat.desc}
-                        </p>
-                        <h3 className="font-heading text-2xl font-bold mb-2">{cat.name}</h3>
-                        <motion.div
-                            className="flex items-center gap-1 text-sm font-semibold opacity-0 group-hover:opacity-100 translate-y-2 group-hover:translate-y-0 transition-all duration-300"
-                        >
-                            View Collection →
-                        </motion.div>
-                    </div>
-                </motion.div>
-            </Link>
-        </motion.div>
-    );
-}
 
 export default function Categories() {
     const [categories, setCategories] = useState([]);
@@ -102,9 +14,9 @@ export default function Categories() {
         const fetchCategories = async () => {
             try {
                 const res = await api.get('/categories');
-                setCategories(res.data.data.slice(0, 6)); // Only show top 6 on home
-            } catch (error) {
-                console.error('Failed to fetch categories');
+                setCategories((res.data?.data || []).slice(0, 6));
+            } catch {
+                setCategories([]);
             } finally {
                 setLoading(false);
             }
@@ -112,74 +24,68 @@ export default function Categories() {
         fetchCategories();
     }, []);
 
-    if (loading) return (
-        <section className="section bg-background">
-            <div className="container grid grid-cols-2 md:grid-cols-3 gap-6">
-                {[1, 2, 3, 4, 5, 6].map(i => (
-                    <div key={i} className="aspect-[3/4] bg-white rounded-3xl animate-pulse shadow-sm border border-gray-100" />
-                ))}
-            </div>
-        </section>
-    );
+    if (loading) {
+        return (
+            <section className="section bg-white border-b border-black/[0.06]">
+                <div className="container">
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">
+                        {[1, 2, 3].map((i) => (
+                            <div key={i} className="aspect-[4/5] skeleton rounded-2xl" />
+                        ))}
+                    </div>
+                </div>
+            </section>
+        );
+    }
 
     if (categories.length === 0) return null;
 
     return (
-        <section className="section bg-background relative overflow-hidden">
-            {/* Background blobs */}
-            <div className="absolute top-0 right-0 w-96 h-96 rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none"
-                style={{ background: 'radial-gradient(circle, rgba(168,181,162,0.15) 0%, transparent 70%)' }}
-            />
-
+        <section className="section bg-white border-b border-black/[0.06]">
             <div className="container">
-                {/* Header */}
-                <motion.div
-                    initial={{ opacity: 0, y: 30 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 0.7 }}
-                    className="section-header"
-                >
-                    <span className="section-label">Explore</span>
-                    <h2 className="section-title handdrawn-underline inline-block">
-                        Our Collections
-                    </h2>
-                    <p className="section-subtitle mt-6 max-w-lg mx-auto">
-                        Each collection is a world of handmade wonders — crafted slow, loved forever.
-                    </p>
-                </motion.div>
-
-                {/* Grid */}
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">
-                    {categories.map((cat, i) => (
-                        <CategoryCard key={cat.slug} cat={{
-                            name: cat.name,
-                            slug: cat.slug,
-                            count: cat.productCount || 0,
-                            image: cat.image || 'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?w=600&h=750&fit=crop',
-                            accent: cat.color || '#C4A882',
-                            emoji: cat.icon || '🧶',
-                            desc: cat.description || 'Handcrafted with love'
-                        }} index={i} />
-                    ))}
-                </div>
-
-                {/* Link */}
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 0.6, delay: 0.4 }}
-                    className="text-center mt-12"
-                >
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+                    <div>
+                        <span className="section-label">Collections</span>
+                        <h2 className="section-title">Shop by category</h2>
+                    </div>
                     <Link
                         href="/shop"
-                        className="inline-flex items-center gap-2 text-secondary font-semibold text-sm hover:text-primary transition-colors group"
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-dark hover:text-primary transition-colors"
                     >
-                        View All Products
-                        <span className="group-hover:translate-x-1 transition-transform">→</span>
+                        View all products
+                        <ArrowRight size={15} />
                     </Link>
-                </motion.div>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">
+                    {categories.map((cat) => (
+                        <Link
+                            key={cat.slug || cat._id}
+                            href={`/shop?category=${encodeURIComponent(cat.name)}`}
+                            className="group relative aspect-[4/5] rounded-2xl overflow-hidden bg-off-white border border-black/[0.06]"
+                        >
+                            <Image
+                                src={
+                                    cat.image ||
+                                    'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?w=600&h=750&fit=crop'
+                                }
+                                alt={cat.name}
+                                fill
+                                sizes="(max-width: 768px) 50vw, 33vw"
+                                className="object-cover transition-transform duration-500 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
+                            <div className="absolute bottom-0 left-0 right-0 p-5 text-white">
+                                <p className="text-[11px] uppercase tracking-[0.12em] text-white/75 mb-1">
+                                    {cat.productCount || 0} items
+                                </p>
+                                <h3 className="text-lg md:text-xl font-semibold text-white tracking-tight">
+                                    {cat.name}
+                                </h3>
+                            </div>
+                        </Link>
+                    ))}
+                </div>
             </div>
         </section>
     );

@@ -2,13 +2,74 @@ const Order = require('../models/Order');
 const Product = require('../models/Product');
 const Coupon = require('../models/Coupon');
 const Settings = require('../models/Settings');
-const { sendEmail, getOrderConfirmationEmail, getAdminOrderNotificationEmail } = require('../utils/sendEmail');
-const { validateOrder } = require('../utils/validators');
+const Cart = require('../models/Cart');
+const User = require('../models/User');
+const Notification = require('../models/Notification');
+const {
+    sendEmail,
+    getAdminNotificationEmail,
+    getOrderConfirmationEmail,
+    getAdminOrderNotificationEmail,
+    getOrderStatusUpdateEmail,
+} = require('../utils/sendEmail');
+const { validateOrder, sanitizeInput } = require('../utils/validators');
+
+const createAdminOrderNotifications = async ({ order, customerName, lowStockProducts = [] }) => {
+    try {
+        const admins = await User.find({ role: 'admin' }).select('_id').lean();
+        if (!admins.length) return;
+
+        const notifications = [];
+        for (const adminUser of admins) {
+            notifications.push({
+                recipient: adminUser._id,
+                type: 'order',
+                title: `New Order ${order.orderId}`,
+                message: `${customerName} placed a ${order.paymentMethod === 'upi_manual' ? 'UPI' : 'COD'} order for ₹${order.totalAmount}.`,
+                link: `/admin/orders/${order._id}`,
+                priority: 'high',
+            });
+
+            for (const p of lowStockProducts) {
+                notifications.push({
+                    recipient: adminUser._id,
+                    type: 'stock',
+                    title: `Low Stock: ${p.name}`,
+                    message: `Only ${p.stock} left in stock.`,
+                    link: `/admin/products`,
+                    priority: 'medium',
+                });
+            }
+        }
+
+        if (notifications.length) {
+            await Notification.insertMany(notifications);
+        }
+    } catch (err) {
+        console.error('Failed to create admin notifications:', err.message);
+    }
+};
 
 // @desc    Create new order
 // @route   POST /api/orders
-// @access  Public
+// @access  Private (Logged-in customers only)
 exports.createOrder = async (req, res, next) => {
+    const reservedItems = [];
+    let incrementedCouponId = null;
+
+    const rollbackInventory = async () => {
+        for (const reserved of reservedItems) {
+            await Product.findByIdAndUpdate(reserved.product, {
+                $inc: { stock: reserved.quantity },
+            }).catch(() => {});
+        }
+        if (incrementedCouponId) {
+            await Coupon.findByIdAndUpdate(incrementedCouponId, {
+                $inc: { usedCount: -1 },
+            }).catch(() => {});
+        }
+    };
+
     try {
         const {
             items,
@@ -16,18 +77,17 @@ exports.createOrder = async (req, res, next) => {
             paymentMethod,
             couponCode,
             orderNotes,
-            guestEmail,
             transactionId,
         } = req.body;
 
         if (!items || items.length === 0) {
             return res.status(400).json({
                 success: false,
-                message: 'No order items provided',
+                message: 'Your cart is empty',
             });
         }
 
-        // Validate shipping details format
+        // Validate shipping details and payment format
         const { valid, errors } = validateOrder(req.body);
         if (!valid) {
             return res.status(400).json({
@@ -36,138 +96,271 @@ exports.createOrder = async (req, res, next) => {
             });
         }
 
-        // Calculate subtotal and verify stock
-        let subtotal = 0;
-        const orderItems = [];
-
-        for (const item of items) {
-            const product = await Product.findById(item.product);
-
-            if (!product) {
-                return res.status(404).json({
-                    success: false,
-                    message: `Product not found: ${item.product}`,
-                });
-            }
-
-            if (product.stock < item.quantity) {
-                return res.status(400).json({
-                    success: false,
-                    message: `Insufficient stock for ${product.name}`,
-                });
-            }
-
-            const price = product.salePrice || product.price;
-            subtotal += price * item.quantity;
-
-            orderItems.push({
-                product: product._id,
-                name: product.name,
-                image: product.images[0],
-                price,
-                quantity: item.quantity,
-            });
-        }
-
-        // Get settings for shipping
+        // Fetch store settings
         let settings = await Settings.findOne();
         if (!settings) {
             settings = await Settings.create({});
         }
 
-        // Calculate shipping
-        let shippingCharge = 0;
-        if (subtotal < settings.freeShippingThreshold) {
-            shippingCharge = settings.shippingCharge;
-        }
+        const upiEnabled = settings.upiPayment?.enabled ?? true;
+        const codEnabled = settings.codPayment?.enabled ?? true;
 
-        // Calculate discount
-        let discount = 0;
-        if (couponCode) {
-            const coupon = await Coupon.findOne({ code: couponCode.toUpperCase() });
-            if (coupon && coupon.isValid(subtotal)) {
-                discount = coupon.calculateDiscount(subtotal);
-                coupon.usedCount += 1;
-                await coupon.save();
-            }
-        }
-
-        // Calculate COD charge
-        let codCharge = 0;
-        if (paymentMethod === 'cod') {
-            codCharge = settings.codPayment?.charge ?? settings.codCharge ?? 30;
-        }
-
-        // Calculate total
-        const totalAmount = subtotal + shippingCharge + codCharge - discount;
-
-        // Create order
-        const orderData = {
-            items: orderItems,
-            shippingAddress,
-            paymentMethod,
-            paymentStatus: paymentMethod === 'cod' ? 'pending' : 'pending',
-            subtotal,
-            shippingCharge,
-            discount,
-            couponCode: couponCode || undefined,
-            codCharge,
-            totalAmount,
-            orderNotes,
-            manualPaymentTransactionId: paymentMethod === 'upi_manual' ? transactionId : undefined,
-        };
-
-        if (req.user) {
-            orderData.user = req.user._id;
-        } else {
-            orderData.guestInfo = {
-                name: shippingAddress.fullName,
-                email: req.body.guestEmail,
-                phone: shippingAddress.phone,
-            };
-        }
-
-        const order = await Order.create(orderData);
-
-        // Update product stock
-        for (const item of orderItems) {
-            await Product.findByIdAndUpdate(item.product, {
-                $inc: { stock: -item.quantity },
+        if (paymentMethod === 'upi_manual' && !upiEnabled) {
+            return res.status(400).json({
+                success: false,
+                message: 'UPI payment is currently unavailable',
             });
         }
 
-        // Send confirmation email asynchronously (background task)
-        const sendEmailBackground = async () => {
-            try {
-                const emailTo = req.user ? req.user.email : req.body.guestEmail;
-                const emailHtml = getOrderConfirmationEmail(order);
-                
-                // Send to customer
-                await sendEmail({
-                    email: emailTo,
-                    subject: `Order Confirmation - ${order.orderId}`,
-                    html: emailHtml,
-                });
+        if (paymentMethod === 'cod' && !codEnabled) {
+            return res.status(400).json({
+                success: false,
+                message: 'Cash on Delivery is currently unavailable',
+            });
+        }
 
-                // Send notification to Admin
-                const adminEmail = process.env.ADMIN_EMAIL || settings.contactEmail || process.env.SMTP_USER || 'terraknots.in@gmail.com';
-                await sendEmail({
-                    email: adminEmail,
-                    subject: `NEW ORDER RECEIVED! - ${order.orderId}`,
-                    html: getAdminOrderNotificationEmail(order),
+        // Atomically reserve stock and compute subtotal
+        let subtotal = 0;
+        const orderItems = [];
+        const lowStockProducts = [];
+        const lowStockThreshold = settings.notifications?.lowStockThreshold ?? 5;
+
+        for (const item of items) {
+            const qty = Number(item.quantity);
+            const product = await Product.findOneAndUpdate(
+                { _id: item.product, isActive: true, stock: { $gte: qty } },
+                { $inc: { stock: -qty } },
+                { new: true }
+            );
+
+            if (!product) {
+                await rollbackInventory();
+                const exists = await Product.findById(item.product).select('name stock isActive').lean();
+                if (!exists || !exists.isActive) {
+                    return res.status(404).json({
+                        success: false,
+                        message: 'One or more products in your cart are no longer available',
+                    });
+                }
+                return res.status(400).json({
+                    success: false,
+                    message: `Only ${exists.stock} unit(s) left for ${exists.name}`,
                 });
-            } catch (emailError) {
-                console.error('Error sending order confirmation emails in background:', emailError);
+            }
+
+            reservedItems.push({ product: product._id, quantity: qty });
+            if (product.stock <= lowStockThreshold) {
+                lowStockProducts.push({ name: product.name, stock: product.stock });
+            }
+
+            const price = product.salePrice && product.salePrice < product.price
+                ? product.salePrice
+                : product.price;
+            subtotal += price * qty;
+
+            orderItems.push({
+                product: product._id,
+                name: product.name,
+                image: product.images?.[0] || '/images/logo.png',
+                price,
+                quantity: qty,
+            });
+        }
+
+        const minOrderAmount = settings.cart?.minOrderAmount || 0;
+        if (subtotal < minOrderAmount) {
+            await rollbackInventory();
+            return res.status(400).json({
+                success: false,
+                message: `Minimum order amount is ₹${minOrderAmount}`,
+            });
+        }
+
+        // Check COD limits if configured
+        if (paymentMethod === 'cod') {
+            const codMin = settings.codPayment?.minOrder ?? 0;
+            const codMax = settings.codPayment?.maxOrder ?? 50000;
+            if (subtotal < codMin) {
+                await rollbackInventory();
+                return res.status(400).json({
+                    success: false,
+                    message: `Cash on Delivery requires a minimum order of ₹${codMin}`,
+                });
+            }
+            if (codMax > 0 && subtotal > codMax) {
+                await rollbackInventory();
+                return res.status(400).json({
+                    success: false,
+                    message: `Cash on Delivery is available up to ₹${codMax}. Please use UPI for this order.`,
+                });
+            }
+        }
+
+        // Calculate shipping
+        const freeThreshold = settings.freeShippingThreshold ?? 499;
+        const shippingCharge = subtotal >= freeThreshold ? 0 : (settings.shippingCharge ?? 49);
+
+        // Validate and apply coupon strictly
+        let discount = 0;
+        let normalizedCouponCode;
+        if (couponCode && String(couponCode).trim()) {
+            const cleanCode = String(couponCode).trim().toUpperCase();
+            const coupon = await Coupon.findOne({ code: cleanCode });
+            if (!coupon || !coupon.isValid(subtotal)) {
+                await rollbackInventory();
+                return res.status(400).json({
+                    success: false,
+                    message: 'Coupon code is invalid, expired, or does not meet the minimum order value',
+                });
+            }
+            const updatedCoupon = await Coupon.findOneAndUpdate(
+                {
+                    _id: coupon._id,
+                    isActive: true,
+                    $or: [
+                        { maxUses: null },
+                        { maxUses: { $exists: false } },
+                        { $expr: { $lt: ['$usedCount', '$maxUses'] } },
+                    ],
+                },
+                { $inc: { usedCount: 1 } },
+                { new: true }
+            );
+            if (!updatedCoupon) {
+                await rollbackInventory();
+                return res.status(400).json({
+                    success: false,
+                    message: 'Coupon usage limit has been reached',
+                });
+            }
+            incrementedCouponId = updatedCoupon._id;
+            discount = Math.min(subtotal, updatedCoupon.calculateDiscount(subtotal));
+            normalizedCouponCode = updatedCoupon.code;
+        }
+
+        // Calculate COD charge
+        const codCharge = paymentMethod === 'cod'
+            ? (settings.codPayment?.charge ?? 30)
+            : 0;
+
+        // Calculate final total
+        const totalAmount = Math.max(0, subtotal + shippingCharge + codCharge - discount);
+
+        const cleanShippingAddress = {
+            fullName: sanitizeInput(shippingAddress.fullName),
+            phone: String(shippingAddress.phone).replace(/[^\d]/g, '').slice(-10),
+            addressLine1: sanitizeInput(shippingAddress.addressLine1),
+            addressLine2: sanitizeInput(shippingAddress.addressLine2 || ''),
+            city: sanitizeInput(shippingAddress.city),
+            state: sanitizeInput(shippingAddress.state),
+            pincode: String(shippingAddress.pincode).trim(),
+            landmark: sanitizeInput(shippingAddress.landmark || ''),
+        };
+
+        const order = await Order.create({
+            user: req.user._id,
+            items: orderItems,
+            shippingAddress: cleanShippingAddress,
+            paymentMethod,
+            paymentStatus: 'pending',
+            subtotal,
+            shippingCharge,
+            discount,
+            couponCode: normalizedCouponCode,
+            codCharge,
+            totalAmount,
+            orderNotes: sanitizeInput(orderNotes || ''),
+            manualPaymentTransactionId:
+                paymentMethod === 'upi_manual' ? sanitizeInput(transactionId) : undefined,
+        });
+
+        // Clear customer's server cart immediately so it never stays stale
+        await Cart.findOneAndUpdate(
+            { user: req.user._id },
+            { $set: { items: [] } }
+        ).catch(() => {});
+
+        // Create in-app admin notification + send reliable emails
+        const customerInfo = {
+            name: req.user.name || cleanShippingAddress.fullName,
+            email: req.user.email,
+        };
+        const adminEmail = getAdminNotificationEmail(settings);
+        const shouldNotifyAdmin = settings.notifications?.emailOnNewOrder !== false;
+
+        const dispatchEmails = async () => {
+            const errorsList = [];
+            let customerEmailSent = false;
+            let adminEmailSent = false;
+
+            const emailJobs = [
+                sendEmail({
+                    email: customerInfo.email,
+                    subject: `Order Confirmed — ${order.orderId} | TerraKnots`,
+                    html: getOrderConfirmationEmail(order, customerInfo),
+                })
+                    .then(() => {
+                        customerEmailSent = true;
+                    })
+                    .catch((err) => {
+                        errorsList.push(`Customer email: ${err.message}`);
+                    }),
+            ];
+
+            if (shouldNotifyAdmin && adminEmail) {
+                emailJobs.push(
+                    sendEmail({
+                        email: adminEmail,
+                        replyTo: customerInfo.email,
+                        subject: `New Order ${order.orderId} (₹${order.totalAmount}) — ${customerInfo.name}`,
+                        html: getAdminOrderNotificationEmail(order, customerInfo),
+                    })
+                        .then(() => {
+                            adminEmailSent = true;
+                        })
+                        .catch((err) => {
+                            errorsList.push(`Admin email: ${err.message}`);
+                        })
+                );
+            }
+
+            await Promise.allSettled(emailJobs);
+
+            await Order.findByIdAndUpdate(order._id, {
+                customerEmailSent,
+                adminEmailSent,
+                emailLastError: errorsList.join(' | '),
+            }).catch(() => {});
+
+            if (errorsList.length) {
+                console.error(`Order ${order.orderId} email warning:`, errorsList.join(' | '));
             }
         };
-        sendEmailBackground();
+
+        // Wait up to 6s so emails normally complete before response while never timing out checkout
+        await Promise.allSettled([
+            createAdminOrderNotifications({
+                order,
+                customerName: customerInfo.name,
+                lowStockProducts,
+            }),
+            Promise.race([
+                dispatchEmails(),
+                new Promise((resolve) => setTimeout(resolve, 6000)),
+            ]),
+        ]);
+
+        const freshOrder = await Order.findById(order._id)
+            .populate('user', 'name email phone')
+            .lean();
 
         res.status(201).json({
             success: true,
             message: 'Order placed successfully',
-            order,
+            order: freshOrder || order,
         });
     } catch (error) {
+        await rollbackInventory();
         next(error);
     }
 };
@@ -196,7 +389,7 @@ exports.getOrderById = async (req, res, next) => {
     try {
         const order = await Order.findById(req.params.id)
             .populate('items.product')
-            .populate('user', 'name email');
+            .populate('user', 'name email phone');
 
         if (!order) {
             return res.status(404).json({
@@ -205,12 +398,10 @@ exports.getOrderById = async (req, res, next) => {
             });
         }
 
-        // Check authorization
         const isAdmin = req.user && req.user.role === 'admin';
         const isOwner = req.user && order.user && order.user._id.toString() === req.user._id.toString();
-        const isGuestOrder = !order.user && order.guestInfo;
 
-        if (!isAdmin && !isOwner && !isGuestOrder) {
+        if (!isAdmin && !isOwner) {
             return res.status(403).json({
                 success: false,
                 message: 'Not authorized to view this order',
@@ -231,9 +422,17 @@ exports.getOrderById = async (req, res, next) => {
 // @access  Public
 exports.trackOrder = async (req, res, next) => {
     try {
-        const { orderId, email } = req.body;
+        const rawOrderId = String(req.body.orderId || '').trim().replace(/^#/, '').toUpperCase();
+        const rawEmail = String(req.body.email || '').trim().toLowerCase();
 
-        const order = await Order.findOne({ orderId });
+        if (!rawOrderId || !rawEmail) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please provide both Order ID and email address',
+            });
+        }
+
+        const order = await Order.findOne({ orderId: rawOrderId }).populate('user', 'email name');
 
         if (!order) {
             return res.status(404).json({
@@ -242,12 +441,8 @@ exports.trackOrder = async (req, res, next) => {
             });
         }
 
-        // Verify email
-        const orderEmail = order.user ?
-            (await order.populate('user')).user.email :
-            order.guestInfo.email;
-
-        if (orderEmail.toLowerCase() !== email.toLowerCase()) {
+        const orderEmail = order.user?.email || order.guestInfo?.email || '';
+        if (!orderEmail || orderEmail.toLowerCase() !== rawEmail) {
             return res.status(403).json({
                 success: false,
                 message: 'Email does not match order',
@@ -284,13 +479,14 @@ exports.getAllOrders = async (req, res, next) => {
             query.$or = [
                 { orderId: { $regex: search, $options: 'i' } },
                 { 'shippingAddress.fullName': { $regex: search, $options: 'i' } },
+                { manualPaymentTransactionId: { $regex: search, $options: 'i' } },
             ];
         }
 
         const skip = (Number(page) - 1) * Number(limit);
 
         const orders = await Order.find(query)
-            .populate('user', 'name email')
+            .populate('user', 'name email phone')
             .sort({ createdAt: -1 })
             .limit(Number(limit))
             .skip(skip);
@@ -317,7 +513,7 @@ exports.updateOrderStatus = async (req, res, next) => {
     try {
         const { orderStatus, trackingId, courierName, note } = req.body;
 
-        const order = await Order.findById(req.params.id);
+        const order = await Order.findById(req.params.id).populate('user', 'name email');
 
         if (!order) {
             return res.status(404).json({
@@ -326,9 +522,10 @@ exports.updateOrderStatus = async (req, res, next) => {
             });
         }
 
+        const previousStatus = order.orderStatus;
         if (orderStatus) order.orderStatus = orderStatus;
-        if (trackingId) order.trackingId = trackingId;
-        if (courierName) order.courierName = courierName;
+        if (trackingId !== undefined) order.trackingId = trackingId;
+        if (courierName !== undefined) order.courierName = courierName;
 
         if (note) {
             order.statusHistory.push({
@@ -339,9 +536,55 @@ exports.updateOrderStatus = async (req, res, next) => {
 
         await order.save();
 
+        // Notify customer on key status transitions
+        const customerEmail = order.user?.email || order.guestInfo?.email;
+        if (
+            customerEmail &&
+            orderStatus &&
+            orderStatus !== previousStatus &&
+            ['confirmed', 'shipped', 'delivered', 'cancelled'].includes(orderStatus)
+        ) {
+            sendEmail({
+                email: customerEmail,
+                subject: `Order ${order.orderId} Update — ${orderStatus.toUpperCase()} | TerraKnots`,
+                html: getOrderStatusUpdateEmail(order, {
+                    name: order.user?.name || order.shippingAddress?.fullName,
+                }),
+            }).catch((err) => console.error('Status email failed:', err.message));
+        }
+
         res.status(200).json({
             success: true,
             message: 'Order status updated successfully',
+            order,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Update tracking details (Admin)
+// @route   PUT /api/orders/:id/tracking
+// @access  Private/Admin
+exports.updateTracking = async (req, res, next) => {
+    try {
+        const { trackingId, courierName } = req.body;
+        const order = await Order.findById(req.params.id);
+
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message: 'Order not found',
+            });
+        }
+
+        order.trackingId = trackingId || '';
+        order.courierName = courierName || '';
+        await order.save();
+
+        res.status(200).json({
+            success: true,
+            message: 'Tracking info updated successfully',
             order,
         });
     } catch (error) {
@@ -402,19 +645,22 @@ exports.cancelOrder = async (req, res, next) => {
             });
         }
 
-        // Check authorization
-        if (
-            req.user.role !== 'admin' &&
-            order.user &&
-            order.user.toString() !== req.user._id.toString()
-        ) {
+        const isAdmin = req.user.role === 'admin';
+        const isOwner = order.user && order.user.toString() === req.user._id.toString();
+        if (!isAdmin && !isOwner) {
             return res.status(403).json({
                 success: false,
                 message: 'Not authorized to cancel this order',
             });
         }
 
-        // Can't cancel if already shipped or delivered
+        if (order.orderStatus === 'cancelled') {
+            return res.status(400).json({
+                success: false,
+                message: 'Order is already cancelled',
+            });
+        }
+
         if (['shipped', 'delivered'].includes(order.orderStatus)) {
             return res.status(400).json({
                 success: false,
@@ -452,7 +698,6 @@ exports.getOrderStats = async (req, res, next) => {
         const pendingOrders = await Order.countDocuments({ orderStatus: 'placed' });
         const deliveredOrders = await Order.countDocuments({ orderStatus: 'delivered' });
 
-        // Revenue calculation
         const revenueStats = await Order.aggregate([
             { $match: { paymentStatus: 'paid' } },
             { $group: { _id: null, totalRevenue: { $sum: '$totalAmount' } } },
@@ -460,7 +705,6 @@ exports.getOrderStats = async (req, res, next) => {
 
         const totalRevenue = revenueStats.length > 0 ? revenueStats[0].totalRevenue : 0;
 
-        // This month's revenue
         const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
         const monthRevenue = await Order.aggregate([
             {
@@ -474,7 +718,6 @@ exports.getOrderStats = async (req, res, next) => {
 
         const thisMonthRevenue = monthRevenue.length > 0 ? monthRevenue[0].total : 0;
 
-        // Recent orders
         const recentOrders = await Order.find()
             .sort({ createdAt: -1 })
             .limit(10)

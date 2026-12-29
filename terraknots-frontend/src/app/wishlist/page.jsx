@@ -5,59 +5,56 @@ import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import ProductCard from '@/components/common/ProductCard';
 import { useWishlist } from '@/context/WishlistContext';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Heart, Search } from 'lucide-react';
+import { Heart } from 'lucide-react';
 import Link from 'next/link';
 
-const WishlistPage = () => {
+export default function WishlistPage() {
     const { wishlist, loading } = useWishlist();
 
-    if (loading) return (
-        <div className="min-h-screen bg-background flex items-center justify-center">
-            <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-        </div>
-    );
+    if (loading) {
+        return (
+            <>
+                <AnnouncementBar />
+                <Navbar />
+                <main className="min-h-[70vh] bg-background py-14 container">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+                        {[1, 2, 3, 4].map((i) => (
+                            <div key={i} className="aspect-[4/5] skeleton rounded-2xl" />
+                        ))}
+                    </div>
+                </main>
+                <Footer />
+            </>
+        );
+    }
 
     return (
         <>
             <AnnouncementBar />
             <Navbar />
 
-            <main className="pt-32 pb-24 bg-background min-h-screen">
-                <div className="container mx-auto px-4 md:px-6">
-                    <div className="max-w-2xl mx-auto text-center mb-16 space-y-4">
-                        <h1 className="text-4xl md:text-5xl font-heading font-bold text-dark">Your Wishlist</h1>
-                        <p className="text-light italic font-accent text-xl">All the handmade pieces you've fallen in love with</p>
+            <main className="py-12 md:py-16 bg-background min-h-[calc(100vh-140px)]">
+                <div className="container">
+                    <div className="mb-8 pb-4 border-b border-black/[0.06]">
+                        <h1 className="text-3xl font-semibold text-dark tracking-tight">Saved Items</h1>
+                        <p className="text-sm text-light mt-1">Pieces you’ve bookmarked for later.</p>
                     </div>
 
                     {wishlist.length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-                            <AnimatePresence>
-                                {wishlist.map((product, idx) => (
-                                    <motion.div
-                                        key={product._id}
-                                        initial={{ opacity: 0, scale: 0.9 }}
-                                        animate={{ opacity: 1, scale: 1 }}
-                                        exit={{ opacity: 0, scale: 0.9 }}
-                                        transition={{ delay: idx * 0.05 }}
-                                    >
-                                        <ProductCard product={product} />
-                                    </motion.div>
-                                ))}
-                            </AnimatePresence>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
+                            {wishlist.map((product) => (
+                                <ProductCard key={product._id} product={product} />
+                            ))}
                         </div>
                     ) : (
-                        <div className="text-center py-24 bg-white rounded-[4rem] space-y-8 max-w-4xl mx-auto shadow-sm">
-                            <div className="w-32 h-32 bg-background rounded-full flex items-center justify-center mx-auto text-primary/30">
-                                <Heart size={56} />
+                        <div className="bg-white rounded-2xl border border-black/[0.06] p-12 text-center space-y-4 max-w-lg mx-auto">
+                            <div className="w-12 h-12 rounded-full bg-off-white flex items-center justify-center mx-auto text-light">
+                                <Heart size={22} />
                             </div>
-                            <div className="space-y-3">
-                                <h2 className="text-3xl font-heading font-bold text-dark">Your wishlist is empty</h2>
-                                <p className="text-light max-w-xs mx-auto text-lg leading-relaxed">You haven't saved any treasures yet. Explore our shop to find something you love!</p>
-                            </div>
-                            <Link href="/shop" className="btn-primary inline-flex items-center px-10 group">
-                                <Search size={18} className="mr-2 group-hover:scale-110 transition-transform" />
-                                Explore Our Collection
+                            <h2 className="text-lg font-semibold text-dark">No saved items</h2>
+                            <p className="text-sm text-light">Tap the heart icon on any product to save it here.</p>
+                            <Link href="/shop" className="btn-primary inline-flex px-6 py-2.5 text-sm">
+                                Browse Shop
                             </Link>
                         </div>
                     )}
@@ -67,6 +64,4 @@ const WishlistPage = () => {
             <Footer />
         </>
     );
-};
-
-export default WishlistPage;
+}

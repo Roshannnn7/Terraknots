@@ -19,9 +19,10 @@ export const AuthProvider = ({ children }) => {
                 try {
                     const { data } = await api.get('/auth/me');
                     setUser(data.user);
-                } catch (error) {
+                } catch {
                     Cookies.remove('token');
                     Cookies.remove('user');
+                    setUser(null);
                 }
             }
             setLoading(false);

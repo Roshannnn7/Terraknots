@@ -33,7 +33,24 @@ export default function SettingsPage() {
       const res = await axios.get(`${API_URL}/settings/all`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      setSettings(res?.data?.data || {});
+      const raw = res?.data?.settings || res?.data?.data || {};
+      setSettings({
+        ...raw,
+        upiEnabled: raw?.upiPayment?.enabled ?? raw?.upiEnabled ?? true,
+        upiId: raw?.upiPayment?.upiId || raw?.upiId || '9035999354@axl',
+        codEnabled: raw?.codPayment?.enabled ?? raw?.codEnabled ?? true,
+        codCharge: raw?.codPayment?.charge ?? raw?.codCharge ?? 30,
+        announcementActive: raw?.announcementBar?.active ?? raw?.announcementActive ?? true,
+        announcementText: raw?.announcementBar?.text || raw?.announcementText || '',
+        heroHeading: raw?.heroSection?.heading || raw?.heroHeading || '',
+        heroSubtext: raw?.heroSection?.subtext || raw?.heroSubtext || '',
+        heroImage: raw?.heroSection?.image || raw?.heroImage || '',
+        emailOnNewOrder: raw?.notifications?.emailOnNewOrder ?? raw?.emailOnNewOrder ?? true,
+        emailOnLowStock: raw?.notifications?.emailOnLowStock ?? raw?.emailOnLowStock ?? true,
+        lowStockThreshold: raw?.notifications?.lowStockThreshold ?? raw?.lowStockThreshold ?? 5,
+        emailOnNewCustomer: raw?.notifications?.emailOnNewSignup ?? raw?.emailOnNewCustomer ?? true,
+        deliveryTime: raw?.standardDelivery || raw?.deliveryTime || '5-7 business days',
+      });
     } catch (err) {
       console.error('Settings load error:', err);
       setSettings(getDefaultSettings());
@@ -334,6 +351,25 @@ function ShippingTab({ settings, updateField }) {
 
 // NOTIFICATIONS TAB
 function NotificationsTab({ settings, updateField }) {
+  const [testingEmail, setTestingEmail] = useState(false);
+
+  const handleTestEmail = async () => {
+    setTestingEmail(true);
+    try {
+      const token = localStorage.getItem('adminToken') || localStorage.getItem('token');
+      const res = await axios.post(
+        `${API_URL}/settings/test-email`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(res.data?.message || 'Test email sent!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Test email failed — check SMTP/Resend env vars');
+    } finally {
+      setTestingEmail(false);
+    }
+  };
+
   return (
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
       <h2 className="text-2xl font-serif mb-6 text-[#2C2C2C]">🔔 Notifications</h2>
@@ -342,6 +378,16 @@ function NotificationsTab({ settings, updateField }) {
         <Toggle label="Email on Low Stock" checked={settings?.emailOnLowStock} onChange={v => updateField('emailOnLowStock', v)} />
         <Field type="number" label="Low Stock Threshold" value={settings?.lowStockThreshold || 5} onChange={v => updateField('lowStockThreshold', Number(v))} />
         <Toggle label="Email on New Customer" checked={settings?.emailOnNewCustomer} onChange={v => updateField('emailOnNewCustomer', v)} />
+        <div className="pt-4 border-t border-gray-100">
+          <button
+            type="button"
+            onClick={handleTestEmail}
+            disabled={testingEmail}
+            className="px-5 py-2.5 bg-[#1D1D1F] text-white text-sm font-medium rounded-xl hover:bg-black disabled:opacity-50"
+          >
+            {testingEmail ? 'Sending Test Email...' : 'Send Test Notification Email'}
+          </button>
+        </div>
       </div>
     </div>
   );
