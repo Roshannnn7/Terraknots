@@ -1,7 +1,5 @@
 const nodemailer = require('nodemailer');
 
-let cachedTransporter = null;
-
 const escapeHtml = (value = '') =>
     String(value)
         .replace(/&/g, '&amp;')
@@ -11,50 +9,102 @@ const escapeHtml = (value = '') =>
         .replace(/'/g, '&#39;');
 
 const getSmtpConfig = () => {
-    const host = process.env.SMTP_HOST || 'smtp.gmail.com';
+    const host = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
     const port = Number(process.env.SMTP_PORT || 587);
-    const user = process.env.SMTP_USER || process.env.SMTP_EMAIL;
-    const pass = process.env.SMTP_PASS || process.env.SMTP_PASSWORD;
+    const user = (process.env.SMTP_USER || process.env.SMTP_EMAIL || '').trim();
+    const pass = (process.env.SMTP_PASS || process.env.SMTP_PASSWORD || '').trim();
     return {
         host,
-        port: Number.isFinite(port) ? port : 587,
+        port: Number.isFinite(port) && port > 0 ? port : 587,
         user,
         pass,
     };
 };
 
-const getTransporter = () => {
-    if (cachedTransporter) return cachedTransporter;
-
-    const { host, port, user, pass } = getSmtpConfig();
-    if (!user || !pass) {
-        return null;
-    }
-
-    cachedTransporter = nodemailer.createTransport({
+const createSmtpTransporter = ({ host, port, user, pass }) =>
+    nodemailer.createTransport({
         host,
         port,
         secure: port === 465,
-        pool: true,
-        maxConnections: 3,
-        maxMessages: 50,
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-        auth: {
-            user,
-            pass,
-        },
+        connectionTimeout: 6000,
+        greetingTimeout: 6000,
+        socketTimeout: 10000,
+        auth: { user, pass },
     });
 
-    return cachedTransporter;
+const sendViaBrevo = async ({ fromEmail, fromName, to, subject, html, replyTo }) => {
+    const apiKey = (process.env.BREVO_API_KEY || '').trim();
+    if (!apiKey) return null;
+
+    const senderEmail = (process.env.BREVO_SENDER_EMAIL || fromEmail).trim();
+    const recipients = (Array.isArray(to) ? to : [to]).map((email) => ({ email }));
+
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+            'api-key': apiKey,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+        },
+        body: JSON.stringify({
+            sender: { name: fromName, email: senderEmail },
+            to: recipients,
+            subject,
+            htmlContent: html,
+            ...(replyTo ? { replyTo: { email: replyTo } } : {}),
+        }),
+        signal: AbortSignal.timeout(8000),
+    });
+
+    if (!response.ok) {
+        const body = await response.text().catch(() => '');
+        throw new Error(`Brevo API error (${response.status}): ${body}`);
+    }
+
+    return response.json();
+};
+
+const sendViaGmailWebhook = async ({ fromName, to, subject, html, replyTo }) => {
+    const webhookUrl = (process.env.GMAIL_WEBHOOK_URL || '').trim();
+    if (!webhookUrl) return null;
+
+    const secret = (process.env.GMAIL_WEBHOOK_SECRET || '').trim();
+    const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            ...(secret ? { secret } : {}),
+            to: Array.isArray(to) ? to.join(',') : to,
+            subject,
+            html,
+            fromName,
+            ...(replyTo ? { replyTo } : {}),
+        }),
+        signal: AbortSignal.timeout(10000),
+    });
+
+    const text = await response.text().catch(() => '');
+    if (!response.ok) {
+        throw new Error(`Gmail webhook error (${response.status}): ${text}`);
+    }
+
+    try {
+        const parsed = JSON.parse(text);
+        if (parsed && parsed.success === false) {
+            throw new Error(parsed.error || 'Gmail webhook rejected request');
+        }
+        return parsed;
+    } catch (err) {
+        if (err.message.includes('Gmail webhook')) throw err;
+        return { ok: true };
+    }
 };
 
 const sendViaResend = async ({ from, to, subject, html, replyTo }) => {
-    const apiKey = process.env.RESEND_API_KEY;
+    const apiKey = (process.env.RESEND_API_KEY || '').trim();
     if (!apiKey) return null;
 
-    const resendFrom = process.env.RESEND_FROM_EMAIL || from;
+    const resendFrom = (process.env.RESEND_FROM_EMAIL || from).trim();
     const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -68,7 +118,7 @@ const sendViaResend = async ({ from, to, subject, html, replyTo }) => {
             html,
             ...(replyTo ? { reply_to: replyTo } : {}),
         }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(8000),
     });
 
     if (!response.ok) {
@@ -79,18 +129,60 @@ const sendViaResend = async ({ from, to, subject, html, replyTo }) => {
     return response.json();
 };
 
+const getActiveEmailProvider = () => {
+    if ((process.env.GMAIL_WEBHOOK_URL || '').trim()) return 'gmail_webhook';
+    if ((process.env.BREVO_API_KEY || '').trim()) return 'brevo';
+    if ((process.env.RESEND_API_KEY || '').trim()) return 'resend';
+    const { user, pass } = getSmtpConfig();
+    if (user && pass) return 'smtp';
+    return 'none';
+};
+
 const sendEmail = async (options) => {
-    const { user } = getSmtpConfig();
-    const storeName = process.env.FROM_NAME || process.env.STORE_NAME || 'TerraKnots';
-    const fromEmail = process.env.FROM_EMAIL || user || 'terraknots.in@gmail.com';
+    const { host, port, user, pass } = getSmtpConfig();
+    const storeName = (process.env.FROM_NAME || process.env.STORE_NAME || 'TerraKnots').trim();
+    const fromEmail = (process.env.FROM_EMAIL || user || 'terraknots.in@gmail.com').trim();
     const from = `${storeName} <${fromEmail}>`;
 
     if (!options?.email) {
         throw new Error('Recipient email address is required');
     }
 
-    // Prefer HTTPS Resend API when configured (never blocked by cloud SMTP firewalls)
-    if (process.env.RESEND_API_KEY) {
+    const errors = [];
+
+    // 1. HTTPS providers first (never blocked on Render Free tier)
+    if ((process.env.GMAIL_WEBHOOK_URL || '').trim()) {
+        try {
+            return await sendViaGmailWebhook({
+                fromName: storeName,
+                to: options.email,
+                subject: options.subject,
+                html: options.html,
+                replyTo: options.replyTo,
+            });
+        } catch (err) {
+            errors.push(err.message);
+            console.error('Gmail webhook failed:', err.message);
+        }
+    }
+
+    if ((process.env.BREVO_API_KEY || '').trim()) {
+        try {
+            return await sendViaBrevo({
+                fromEmail,
+                fromName: storeName,
+                to: options.email,
+                subject: options.subject,
+                html: options.html,
+                replyTo: options.replyTo,
+            });
+        } catch (err) {
+            errors.push(err.message);
+            console.error('Brevo delivery failed:', err.message);
+        }
+    }
+
+    if ((process.env.RESEND_API_KEY || '').trim()) {
         try {
             return await sendViaResend({
                 from,
@@ -99,16 +191,21 @@ const sendEmail = async (options) => {
                 html: options.html,
                 replyTo: options.replyTo,
             });
-        } catch (resendError) {
-            console.error('Resend delivery failed, falling back to SMTP:', resendError.message);
+        } catch (err) {
+            errors.push(err.message);
+            console.error('Resend delivery failed:', err.message);
         }
     }
 
-    const transporter = getTransporter();
-    if (!transporter) {
-        throw new Error('Email service is not configured (missing SMTP credentials or RESEND_API_KEY)');
+    // 2. SMTP fallback (fresh transport per attempt; falls back between port 587 and 465)
+    if (!user || !pass) {
+        throw new Error(
+            errors[0] ||
+                'Email service is not configured (set BREVO_API_KEY, GMAIL_WEBHOOK_URL, RESEND_API_KEY, or SMTP credentials)'
+        );
     }
 
+    const portsToTry = port === 465 ? [465, 587] : [port, 465];
     const message = {
         from,
         to: options.email,
@@ -117,21 +214,17 @@ const sendEmail = async (options) => {
         ...(options.replyTo ? { replyTo: options.replyTo } : {}),
     };
 
-    let lastError;
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
+    for (const tryPort of portsToTry) {
         try {
+            const transporter = createSmtpTransporter({ host, port: tryPort, user, pass });
             return await transporter.sendMail(message);
         } catch (err) {
-            lastError = err;
-            // Reset pooled transporter if connection dropped
-            cachedTransporter = null;
-            if (attempt < 2) {
-                await new Promise((resolve) => setTimeout(resolve, 600));
-            }
+            errors.push(`SMTP(${tryPort}): ${err.message}`);
+            console.error(`SMTP(${tryPort}) send failed:`, err.message);
         }
     }
 
-    throw lastError;
+    throw new Error(errors.join(' | '));
 };
 
 const getAdminNotificationEmail = (settings) => {
@@ -426,6 +519,7 @@ const getPaymentConfirmedEmail = (order, customer = {}) => {
 
 module.exports = {
     sendEmail,
+    getActiveEmailProvider,
     getAdminNotificationEmail,
     getOrderConfirmationEmail,
     getAdminOrderNotificationEmail,

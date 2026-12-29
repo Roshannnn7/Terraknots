@@ -6,6 +6,7 @@ const helmet = require('helmet');
 const mongoSanitize = require('mongo-sanitize');
 const rateLimit = require('express-rate-limit');
 const connectDB = require('./config/db');
+const { getActiveEmailProvider } = require('./utils/sendEmail');
 const errorHandler = require('./middleware/errorHandler');
 
 // Load env vars
@@ -69,15 +70,12 @@ app.use('/api/auth', limiter);
 
 // HEALTH CHECK ENDPOINTS — KEEP THESE FIRST
 app.get('/api/health', (req, res) => {
-  const emailConfigured = Boolean(
-    process.env.RESEND_API_KEY ||
-      ((process.env.SMTP_USER || process.env.SMTP_EMAIL) &&
-        (process.env.SMTP_PASS || process.env.SMTP_PASSWORD))
-  );
+  const emailProvider = getActiveEmailProvider();
   res.json({
     status: 'ok',
     uptime: process.uptime(),
-    emailConfigured,
+    emailConfigured: emailProvider !== 'none',
+    emailProvider,
     adminBootstrapEnabled: true,
     timestamp: new Date().toISOString(),
   });

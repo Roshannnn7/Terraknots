@@ -338,7 +338,7 @@ exports.createOrder = async (req, res, next) => {
             }
         };
 
-        // Wait up to 6s so emails normally complete before response while never timing out checkout
+        // Wait up to 8s so HTTPS/SMTP emails normally complete before response while never timing out checkout
         await Promise.allSettled([
             createAdminOrderNotifications({
                 order,
@@ -347,7 +347,7 @@ exports.createOrder = async (req, res, next) => {
             }),
             Promise.race([
                 dispatchEmails(),
-                new Promise((resolve) => setTimeout(resolve, 6000)),
+                new Promise((resolve) => setTimeout(resolve, 8000)),
             ]),
         ]);
 
