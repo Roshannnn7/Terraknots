@@ -66,15 +66,23 @@ export default function CartDrawer({ isOpen, toggleCart }) {
                                         product.salePrice && product.salePrice < product.price
                                             ? product.salePrice
                                             : product.price;
+                                    const firstImg = product.images?.[0];
+                                    const imgSrc =
+                                        (typeof firstImg === 'string' ? firstImg : firstImg?.url) ||
+                                        '/images/logo.png';
                                     return (
                                         <div
                                             key={product._id || item._id}
                                             className="flex gap-3.5 p-3 rounded-2xl bg-off-white/60 border border-black/[0.05] relative"
                                         >
                                             <img
-                                                src={product.images?.[0] || '/images/logo.png'}
+                                                src={imgSrc}
                                                 alt={product.name}
-                                                className="w-16 h-20 rounded-xl object-cover bg-white shrink-0"
+                                                loading="eager"
+                                                onError={(e) => {
+                                                    e.currentTarget.src = '/images/logo.png';
+                                                }}
+                                                className="w-16 h-20 rounded-xl object-cover bg-off-white shrink-0"
                                             />
                                             <div className="flex-1 min-w-0">
                                                 <h4 className="text-sm font-medium text-dark truncate pr-6">

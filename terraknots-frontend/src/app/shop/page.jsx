@@ -127,8 +127,8 @@ function ShopContent() {
                             )}
                         </div>
 
-                        <div className="flex items-center gap-3 flex-1 sm:flex-initial">
-                            <div className="relative flex-1 sm:w-64">
+                        <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto sm:flex-initial">
+                            <div className="relative flex-1 min-w-0 sm:w-64">
                                 <input
                                     type="text"
                                     placeholder="Search pieces..."

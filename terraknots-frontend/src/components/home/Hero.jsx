@@ -9,15 +9,20 @@ import api from '@/lib/api';
 
 export default function Hero() {
     const [settings, setSettings] = useState(null);
+    const [imgError, setImgError] = useState(false);
 
     useEffect(() => {
+        let active = true;
         const fetchSettings = async () => {
             try {
                 const { data } = await api.get('/settings');
-                setSettings(data?.settings || data);
+                if (active) setSettings(data?.settings || data);
             } catch {}
         };
         fetchSettings();
+        return () => {
+            active = false;
+        };
     }, []);
 
     const heading =
@@ -28,10 +33,12 @@ export default function Hero() {
         settings?.heroSubtext ||
         settings?.heroSection?.subtext ||
         'Thoughtfully crafted crochet, resin, and clay pieces made in small batches — designed to be kept and gifted.';
-    const heroImage =
-        settings?.heroImage ||
-        settings?.heroSection?.image ||
-        '/images/workspace-paint.jpg';
+    const configuredHero = settings?.heroImage || settings?.heroSection?.image;
+    const primaryHero =
+        configuredHero && configuredHero !== '/images/workspace-paint.jpg'
+            ? configuredHero
+            : '/images/hero-studio.jpg';
+    const heroImage = imgError ? '/images/workspace-paint.jpg' : primaryHero;
 
     return (
         <section className="bg-background border-b border-black/[0.06]">
@@ -82,14 +89,16 @@ export default function Hero() {
                         transition={{ duration: 0.5, ease: 'easeOut' }}
                         className="lg:col-span-5 order-first lg:order-last"
                     >
-                        <div className="relative aspect-[4/5] max-w-md mx-auto rounded-3xl overflow-hidden bg-off-white border border-black/[0.06] shadow-card">
+                        <div className="relative aspect-[3/4] max-w-md mx-auto rounded-3xl overflow-hidden bg-off-white border border-black/[0.06] shadow-card">
                             <Image
                                 src={heroImage}
                                 alt="TerraKnots handmade studio"
                                 fill
                                 priority
-                                sizes="(max-width: 1024px) 100vw, 40vw"
+                                quality={95}
+                                sizes="(max-width: 1024px) 92vw, 448px"
                                 className="object-cover"
+                                onError={() => setImgError(true)}
                             />
                         </div>
                     </motion.div>

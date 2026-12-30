@@ -56,6 +56,8 @@ export default function FAQPage() {
                                     className="bg-white border border-black/[0.06] rounded-2xl overflow-hidden shadow-card"
                                 >
                                     <button
+                                        type="button"
+                                        aria-expanded={open}
                                         onClick={() => setOpenIndex(open ? -1 : idx)}
                                         className="w-full px-6 py-5 flex items-center justify-between text-left gap-4"
                                     >

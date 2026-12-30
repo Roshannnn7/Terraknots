@@ -54,7 +54,7 @@ export default function FeaturedProducts() {
 
     const tabs = [
         { label: 'All', value: '' },
-        ...categories.slice(0, 5).map((cat) => ({
+        ...categories.map((cat) => ({
             label: cat.name,
             value: cat.name,
         })),

@@ -61,7 +61,7 @@ export default function AdminLoginPage() {
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 className="input-field pl-10"
-                                placeholder="terraknotshere@gmail.com"
+                                placeholder="admin@terraknots.com"
                             />
                         </div>
                     </div>

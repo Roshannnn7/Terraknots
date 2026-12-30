@@ -152,7 +152,7 @@ export default function Footer() {
             </div>
 
             <div className="border-t border-black/[0.06]">
-                <div className="container py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="container py-5 md:pr-28 flex flex-col sm:flex-row items-center justify-between gap-3">
                     <p className="text-[12px] text-light">
                         © {new Date().getFullYear()} TerraKnots. All rights reserved.
                     </p>
