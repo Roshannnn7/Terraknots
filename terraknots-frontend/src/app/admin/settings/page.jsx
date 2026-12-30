@@ -36,10 +36,12 @@ export default function SettingsPage() {
         headers: { Authorization: `Bearer ${token}` }
       });
       const raw = res?.data?.settings || res?.data?.data || {};
+      const loadedUpi = String(raw?.upiPayment?.upiId || raw?.upiId || '').trim();
       setSettings({
         ...raw,
         upiEnabled: raw?.upiPayment?.enabled ?? raw?.upiEnabled ?? true,
-        upiId: raw?.upiPayment?.upiId || raw?.upiId || '9035999354@axl',
+        upiId: loadedUpi.toLowerCase() === 'yourname@upi' ? '9035999354@axl' : (loadedUpi || '9035999354@axl'),
+        upiQrCode: raw?.upiPayment?.qrCode || raw?.upiQrCode || '',
         codEnabled: raw?.codPayment?.enabled ?? raw?.codEnabled ?? true,
         codCharge: raw?.codPayment?.charge ?? raw?.codCharge ?? 30,
         announcementActive: raw?.announcementBar?.active ?? raw?.announcementActive ?? true,
@@ -63,8 +65,8 @@ export default function SettingsPage() {
 
   const getDefaultSettings = () => ({
     storeName: 'TerraKnots',
-    contactEmail: 'hello@terraknots.com',
-    whatsappNumber: '919876543210',
+    contactEmail: 'terraknotshere@gmail.com',
+    whatsappNumber: '919035999354',
     instagramUrl: 'https://instagram.com/terra_knots',
     announcementActive: true,
     announcementText: '✨ Free shipping on orders above ₹499',
@@ -78,7 +80,8 @@ export default function SettingsPage() {
     heroHeading: 'Handmade with heart, knot by knot',
     heroSubtext: 'Discover unique creations',
     heroImage: '',
-    upiId: 'yourname@upi',
+    upiId: '9035999354@axl',
+    upiQrCode: '',
     upiEnabled: true,
     codEnabled: true,
     codCharge: 30,
@@ -324,14 +327,111 @@ function HomepageTab({ settings, updateField }) {
 
 // PAYMENTS TAB
 function PaymentsTab({ settings, updateField }) {
+  const [uploadingQr, setUploadingQr] = useState(false);
+
+  const handleQrUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingQr(true);
+    const toastId = toast.loading('Uploading UPI QR code...');
+
+    try {
+      const token = localStorage.getItem('adminToken') || localStorage.getItem('token');
+      const fd = new FormData();
+      fd.append('image', file);
+      fd.append('folder', 'terraknots/payments');
+
+      const res = await axios.post(`${API_URL}/upload/image`, fd, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+          Authorization: `Bearer ${token}`
+        }
+      });
+
+      const url = res.data.url || res.data.data?.url;
+      if (url) {
+        updateField('upiQrCode', url);
+        toast.success('UPI QR code uploaded! Click Commit Changes to publish.', { id: toastId });
+      } else {
+        toast.error('Upload failed', { id: toastId });
+      }
+    } catch {
+      toast.error('QR upload failed', { id: toastId });
+    } finally {
+      setUploadingQr(false);
+    }
+  };
+
+  const missingUpiSetup = settings?.upiEnabled && !settings?.upiId?.trim() && !settings?.upiQrCode?.trim();
+
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
-      <h2 className="text-2xl font-serif mb-6 text-[#2C2C2C]">💰 Payments</h2>
+    <div className="animate-in fade-in slide-in-from-bottom-4 duration-300 space-y-5">
+      <div>
+        <h2 className="text-2xl font-serif text-[#2C2C2C]">💰 Payments</h2>
+        <p className="text-xs text-gray-500 mt-1">
+          Configure where customer UPI payments are received and Cash on Delivery fees.
+        </p>
+      </div>
+
+      {missingUpiSetup && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+          UPI checkout is hidden until you enter your real UPI ID (VPA) or upload your GPay/PhonePe/Paytm QR code image below.
+        </div>
+      )}
+
       <div className="space-y-4">
         <Toggle label="UPI Payment Enabled" checked={settings?.upiEnabled} onChange={v => updateField('upiEnabled', v)} />
-        <Field label="UPI ID" value={settings?.upiId} onChange={v => updateField('upiId', v)} placeholder="yourname@upi" />
+        <Field
+          label="Your Receiving UPI ID (VPA)"
+          value={settings?.upiId}
+          onChange={v => updateField('upiId', v)}
+          placeholder="e.g., 9035999354@axl or yourname@okaxis"
+        />
+
+        <div>
+          <label className="block text-xs font-bold text-[#8B7355] uppercase tracking-widest mb-2">
+            Official UPI QR Code Photo (Recommended — GPay / PhonePe / Paytm)
+          </label>
+          {settings?.upiQrCode ? (
+            <div className="flex items-start gap-4 p-4 rounded-xl border border-gray-200 bg-[#FAF9F6]">
+              <img
+                src={settings.upiQrCode}
+                alt="Store UPI QR Code"
+                className="w-36 h-36 object-contain bg-white rounded-xl border border-gray-200 p-2"
+              />
+              <div className="space-y-2">
+                <p className="text-xs text-gray-600">Customers scanning at checkout will pay this exact QR code.</p>
+                <div className="flex gap-2">
+                  <label className="px-3 py-1.5 text-xs font-medium bg-white border border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50">
+                    <input type="file" className="hidden" onChange={handleQrUpload} accept="image/*" />
+                    {uploadingQr ? 'Uploading...' : 'Replace QR'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => updateField('upiQrCode', '')}
+                    className="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <label className="block border-2 border-dashed border-gray-200 rounded-2xl p-6 text-center cursor-pointer hover:border-[#C4A882] hover:bg-[#F5F0EB]/30 transition-all">
+              <input type="file" className="hidden" onChange={handleQrUpload} accept="image/*" />
+              <p className="text-sm font-semibold text-dark">
+                {uploadingQr ? 'Uploading QR...' : 'Upload your GPay / PhonePe / Paytm QR screenshot'}
+              </p>
+              <p className="text-xs text-gray-500 mt-1">
+                Recommended so Indian UPI apps scan reliably. If blank, a QR is generated from your UPI ID above.
+              </p>
+            </label>
+          )}
+        </div>
+
         <Toggle label="Cash on Delivery Enabled" checked={settings?.codEnabled} onChange={v => updateField('codEnabled', v)} />
-        <Field type="number" label="COD Charge (₹)" value={settings?.codCharge || 30} onChange={v => updateField('codCharge', Number(v))} />
+        <Field type="number" label="COD Charge (₹)" value={settings?.codCharge ?? 30} onChange={v => updateField('codCharge', Number(v))} />
       </div>
     </div>
   );

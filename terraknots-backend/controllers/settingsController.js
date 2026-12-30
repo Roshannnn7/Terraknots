@@ -4,11 +4,12 @@ const { sendEmail, getAdminNotificationEmail } = require('../utils/sendEmail');
 const normalizeFlatSettingsPayload = (body = {}) => {
     const update = { ...body };
 
-    if (body.upiEnabled !== undefined || body.upiId !== undefined) {
+    if (body.upiEnabled !== undefined || body.upiId !== undefined || body.upiQrCode !== undefined) {
         update.upiPayment = {
             ...(body.upiPayment || {}),
             ...(body.upiEnabled !== undefined ? { enabled: Boolean(body.upiEnabled) } : {}),
             ...(body.upiId !== undefined ? { upiId: String(body.upiId).trim() } : {}),
+            ...(body.upiQrCode !== undefined ? { qrCode: String(body.upiQrCode).trim() } : {}),
         };
     }
 
@@ -73,6 +74,26 @@ exports.getSettings = async (req, res, next) => {
         const safeSettings = settings.toObject();
         if (safeSettings.passwordProtectSite) {
             delete safeSettings.passwordProtectSite.password;
+        }
+
+        // Auto-replace dummy 'yourname@upi' placeholder with STORE_UPI_ID or verified 9035999354@axl
+        const fallbackUpi = (process.env.STORE_UPI_ID || '9035999354@axl').trim();
+        if (safeSettings.upiPayment) {
+            const currentUpi = String(safeSettings.upiPayment.upiId || '').trim();
+            if (!currentUpi || currentUpi.toLowerCase() === 'yourname@upi') {
+                safeSettings.upiPayment.upiId = fallbackUpi;
+                await Settings.updateOne(
+                    { _id: settings._id },
+                    { $set: { 'upiPayment.upiId': fallbackUpi } }
+                ).catch(() => {});
+            }
+            if (
+                safeSettings.upiPayment.instructions &&
+                safeSettings.upiPayment.instructions.includes('upload the screenshot')
+            ) {
+                safeSettings.upiPayment.instructions =
+                    'Scan the QR code or pay to the UPI ID below and enter your 12-digit UTR / Transaction ID.';
+            }
         }
 
         res.status(200).json({

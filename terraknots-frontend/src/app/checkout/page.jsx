@@ -66,7 +66,9 @@ export default function CheckoutPage() {
                 const upiOn = loaded?.upiPayment?.enabled ?? loaded?.upiEnabled ?? true;
                 const codOn = loaded?.codPayment?.enabled ?? loaded?.codEnabled ?? true;
                 if (!upiOn && codOn) setPaymentMethod('COD');
-            } catch {}
+            } catch {
+                // Keep default UPI when settings temporarily fail so checkout falls back to store UPI ID
+            }
         };
         fetchSettings();
     }, []);
@@ -94,10 +96,13 @@ export default function CheckoutPage() {
         }
     }, [cartTotal, couponData]);
 
+    const rawUpiId = String(settings?.upiPayment?.upiId || settings?.upiId || '').trim();
+    const isPlaceholderUpi =
+        !rawUpiId || ['yourname@upi', 'example@upi'].includes(rawUpiId.toLowerCase());
+    const upiId = isPlaceholderUpi ? '9035999354@axl' : rawUpiId;
+    const customQrCode = String(settings?.upiPayment?.qrCode || '').trim();
     const upiEnabled = settings?.upiPayment?.enabled ?? settings?.upiEnabled ?? true;
     const codEnabled = settings?.codPayment?.enabled ?? settings?.codEnabled ?? true;
-    const upiId = settings?.upiPayment?.upiId || settings?.upiId || '9035999354@axl';
-    const customQrCode = settings?.upiPayment?.qrCode || '';
     const freeThreshold = settings?.freeShippingThreshold ?? 499;
     const shippingFee = cartTotal >= freeThreshold ? 0 : (settings?.shippingCharge ?? 49);
     const codCharge = paymentMethod === 'COD' ? (settings?.codPayment?.charge ?? settings?.codCharge ?? 30) : 0;
@@ -113,7 +118,9 @@ export default function CheckoutPage() {
 
     const discount = calculateDiscount();
     const finalTotal = Math.max(0, cartTotal + shippingFee + codCharge - discount);
-    const upiDeepLink = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent('TerraKnots')}&am=${finalTotal}&cu=INR`;
+    const upiDeepLink = upiId
+        ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent('TerraKnots')}&am=${finalTotal}&cu=INR`
+        : '';
 
     const handleCopyUpi = async () => {
         await copyToClipboard(upiId);
@@ -426,16 +433,16 @@ export default function CheckoutPage() {
                                 {paymentMethod === 'UPI' && upiEnabled && (
                                     <div className="p-5 bg-off-white/70 rounded-xl border border-black/[0.08] space-y-4">
                                         <div className="flex flex-col sm:flex-row items-center gap-5">
-                                            {!qrFailed && (
+                                            {!qrFailed && (customQrCode || upiDeepLink) && (
                                                 <div className="bg-white p-2.5 rounded-xl border border-black/[0.08] shrink-0">
                                                     <img
                                                         src={
                                                             customQrCode ||
-                                                            `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(upiDeepLink)}`
+                                                            `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=4&data=${encodeURIComponent(upiDeepLink)}`
                                                         }
                                                         alt="TerraKnots UPI QR Code"
                                                         onError={() => setQrFailed(true)}
-                                                        className="w-32 h-32 object-contain"
+                                                        className="w-36 h-36 object-contain"
                                                     />
                                                 </div>
                                             )}
@@ -444,26 +451,35 @@ export default function CheckoutPage() {
                                                 <p className="text-xs font-semibold uppercase tracking-wider text-light">
                                                     Pay {formatPrice(finalTotal)} via UPI
                                                 </p>
-                                                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                                                    <code className="px-3 py-1.5 rounded-lg bg-white border border-black/10 text-xs font-semibold text-dark">
-                                                        {upiId}
-                                                    </code>
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleCopyUpi}
-                                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-black/10 text-xs font-medium text-dark hover:bg-off-white"
-                                                    >
-                                                        {upiCopied ? <Check size={13} /> : <Copy size={13} />}
-                                                        {upiCopied ? 'Copied' : 'Copy'}
-                                                    </button>
-                                                    <a
-                                                        href={upiDeepLink}
-                                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-dark text-white text-xs font-medium hover:bg-black sm:hidden"
-                                                    >
-                                                        Open UPI App
-                                                        <ExternalLink size={12} />
-                                                    </a>
-                                                </div>
+                                                {upiId && (
+                                                    <div className="space-y-1.5">
+                                                        <span className="text-[11px] font-medium text-light block">
+                                                            Receiving UPI ID
+                                                        </span>
+                                                        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                                                            <code className="px-3 py-1.5 rounded-lg bg-white border border-black/10 text-xs font-semibold text-dark select-all">
+                                                                {upiId}
+                                                            </code>
+                                                            <button
+                                                                type="button"
+                                                                onClick={handleCopyUpi}
+                                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-black/10 text-xs font-medium text-dark hover:bg-off-white"
+                                                            >
+                                                                {upiCopied ? <Check size={13} /> : <Copy size={13} />}
+                                                                {upiCopied ? 'Copied' : 'Copy'}
+                                                            </button>
+                                                            {upiDeepLink && (
+                                                                <a
+                                                                    href={upiDeepLink}
+                                                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-dark text-white text-xs font-medium hover:bg-black sm:hidden"
+                                                                >
+                                                                    Open UPI App
+                                                                    <ExternalLink size={12} />
+                                                                </a>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                )}
                                                 <p className="text-xs text-light">
                                                     After completing the transfer in GPay, PhonePe, or Paytm, paste the 12-digit UTR / Transaction ID below.
                                                 </p>
