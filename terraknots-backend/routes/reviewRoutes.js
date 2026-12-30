@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const { getProductReviews, createReview, getAllReviews, approveReview, deleteReview } = require('../controllers/reviewController');
+const { getFeaturedReviews, getProductReviews, createReview, getAllReviews, approveReview, deleteReview } = require('../controllers/reviewController');
 const { protect } = require('../middleware/auth');
 const { admin } = require('../middleware/admin');
 
+router.get('/featured', getFeaturedReviews);
 router.get('/product/:productId', getProductReviews);
 router.post('/', protect, createReview);
 

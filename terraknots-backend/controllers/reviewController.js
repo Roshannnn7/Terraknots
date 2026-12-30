@@ -1,6 +1,28 @@
 const Review = require('../models/Review');
 const Product = require('../models/Product');
 
+// @desc    Get latest approved reviews across store (genuine customer feedback only)
+// @route   GET /api/reviews/featured
+// @access  Public
+exports.getFeaturedReviews = async (req, res, next) => {
+    try {
+        const limit = Math.min(12, Math.max(1, Number(req.query.limit) || 6));
+        const reviews = await Review.find({ isApproved: true })
+            .sort({ createdAt: -1 })
+            .limit(limit)
+            .populate('product', 'name')
+            .lean();
+
+        res.status(200).json({
+            success: true,
+            count: reviews.length,
+            reviews,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 // @desc    Get reviews for a product
 // @route   GET /api/reviews/product/:productId
 // @access  Public
